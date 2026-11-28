@@ -62,11 +62,11 @@ docker compose up -d
 ```
 
 `PUBLIC_URL` has no trailing slash, since Caddy uses it as the site address. Docker Compose 2.24
-or newer is needed (inline `configs`, optional `env_file`). The DNS name must point to the host
+or newer is needed (optional `env_file`). The DNS name must point to the host
 and ports 80 and 443 must be free; the server listens only inside the Compose network. Further settings from [.env.example](../.env.example) go into the
 same `.env`. `HANGAR_VERSION` in `.env` pins another image version. To build from this checkout
 instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
-Swarm (`docker stack deploy`) does not support the inline configuration.
+Swarm (`docker stack deploy`) is not supported.
 
 ### Image only (own reverse proxy)
 

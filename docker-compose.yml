@@ -49,9 +49,26 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
-    configs:
-      - source: caddyfile
-        target: /etc/caddy/Caddyfile
+    # TLS 1.2+ with automatic certificates; WebSocket is passed through without extra
+    # configuration. The server sets security headers itself (including HSTS); Caddy only removes
+    # its own identification. Access logs stay off: paths like /invite/<token> and
+    # /auth/magic/<token> carry secrets. Compose cannot place an inline config into a read-only
+    # container, so the Caddyfile comes in as a variable and is written to /tmp (in memory).
+    environment:
+      CADDYFILE: |
+        ${PUBLIC_URL} {
+        	encode zstd gzip
+        	header -Server
+        	reverse_proxy server:8080 {
+        		# Long-lived WebSocket connections; the server pings every 25 s.
+        		stream_timeout 24h
+        		stream_close_delay 5s
+        	}
+        }
+    command:
+      - sh
+      - -c
+      - printf '%s' "$$CADDYFILE" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile --adapter caddyfile
     # Caddy writes only certificates and its autosaved config, both in the volumes below.
     read_only: true
     tmpfs:
@@ -64,23 +81,6 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
-
-# Caddy: TLS 1.2+ with automatic certificates; WebSocket is passed through without extra
-# configuration. The server sets security headers itself (including HSTS); Caddy only removes its
-# own identification. Access logs stay off: paths like /invite/<token> and /auth/magic/<token>
-# carry secrets.
-configs:
-  caddyfile:
-    content: |
-      ${PUBLIC_URL} {
-      	encode zstd gzip
-      	header -Server
-      	reverse_proxy server:8080 {
-      		# Long-lived WebSocket connections; the server pings every 25 s.
-      		stream_timeout 24h
-      		stream_close_delay 5s
-      	}
-      }
 
 volumes:
   team-data:
