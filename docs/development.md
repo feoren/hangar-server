@@ -103,7 +103,8 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 3. The workflow `Release image` (`.github/workflows/release.yml`) checks that the tag matches
    `Cargo.toml`, builds amd64 and arm64 and pushes `ghcr.io/feoren/hangar-server:<version>`.
    No `latest` tag. From the same build it takes the static binaries and creates the GitHub
-   release with `hangar-server-x86_64-linux-musl`, `hangar-server-aarch64-linux-musl`,
+   release (in a job of its own, the only one with write access to the repository) with
+   `hangar-server-x86_64-linux-musl`, `hangar-server-aarch64-linux-musl`,
    `install.sh`, `docker-compose.yml` and `SHA256SUMS`; `releases/latest/download/...` then
    points to them. Image and files carry a signed build provenance (Sigstore); check it with
    `gh attestation verify oci://ghcr.io/feoren/hangar-server:<version> -R feoren/hangar-server`

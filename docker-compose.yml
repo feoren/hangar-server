@@ -52,6 +52,10 @@ services:
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
+    # Caddy writes only certificates and its autosaved config, both in the volumes below.
+    read_only: true
+    tmpfs:
+      - /tmp
     # Caddy only needs to bind ports 80 and 443.
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]

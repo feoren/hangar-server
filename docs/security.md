@@ -71,7 +71,12 @@ reversed without the key, but they can be compared within the epoch.
   control characters; SMTP only with TLS (STARTTLS required, or SMTPS), certificates are
   verified.
 - Container: distroless, without a shell, user `nonroot`, read-only file system except `/data`,
-  all capabilities dropped.
+  all capabilities dropped. Caddy in `docker-compose.yml` likewise runs with a read-only file
+  system (writable: its volumes `/data` and `/config`, `/tmp` in memory), only
+  `NET_BIND_SERVICE` and `no-new-privileges`.
+- Release workflow: the job that builds the image and the binaries may push packages and sign
+  provenance, but not write to the repository; a separate job without checkout or build cache
+  checks `SHA256SUMS` and creates the release.
 - The ticket key for self-hosting is stored at `DATA_DIR/ticket-signing.key` (0600).
 
 ## Relay checks with hangar-team-crypto

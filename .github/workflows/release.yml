@@ -44,8 +44,10 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    # No contents: write here: QEMU, Buildx and the build cache run in this job; only the small
+    # release job below may create the release.
     permissions:
-      contents: write
+      contents: read
       packages: write
       # Signed build provenance (Sigstore) for the image and the binaries.
       id-token: write
@@ -132,8 +134,32 @@ jobs:
             dist/install.sh
             dist/docker-compose.yml
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      # Checked again, so that the release carries exactly the files the provenance covers.
+      - name: Checksums
+        run: cd dist && sha256sum -c SHA256SUMS
+
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
