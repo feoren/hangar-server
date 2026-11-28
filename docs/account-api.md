@@ -64,7 +64,8 @@ website as well and is missing here.
 - **Rotation:** every redemption of a refresh token issues a new pair, and the old
   access token ends. A refresh token that was already redeemed means theft or an error: the
   whole session is revoked (all tokens). Unlike the website, there is no grace period for lost responses
-  here; the app serializes refreshes.
+  here; the app serializes refreshes. A session ends one year after sign-in however often it
+  refreshes; the token endpoint then answers `invalid_grant` and the app signs in again.
 - **Revocation (RFC 7009):** a refresh token ends the whole device session, an
   access token only itself. `token_type_hint` is only a hint. Unknown, foreign or
   already revoked tokens: also 200 (no information disclosed). Browser tokens are excluded.

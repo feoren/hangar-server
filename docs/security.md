@@ -51,7 +51,7 @@ reversed without the key, but they can be compared within the epoch.
 
 - Prepared statements everywhere, SQL texts static; identifiers and hashes validated before use.
 - Tokens: 32 random bytes from the operating system, stored as SHA-256; access 1 h,
-  refresh 30 days, browser 12 h, magic link 15 min, device code 10 min, invitation 7 days.
+  refresh 30 days (an app session at most one year after sign-in), browser 12 h, magic link 15 min, device code 10 min, invitation 7 days.
 - Sessions can be revoked individually (`DELETE /v1/sessions/{id}`, in the browser
   `/account/devices` with CSRF token and origin check); signing out revokes one's own session; the
   app signs out via `POST /api/v1/oauth/revoke` (RFC 7009), and a refresh token ends the entire
@@ -135,9 +135,10 @@ reversed without the key, but they can be compared within the epoch.
   (`RateLimiter::hit_ip`). Someone with many /48 networks (a /32) can still fill a limiter table
   of 100000 keys; new addresses of that scope are then refused until windows end, known ones
   keep working.
-- App sessions have no absolute lifetime: every refresh extends them by 30 days. A stolen
-  refresh token that is used before the real device keeps its session alive until someone
-  disconnects it under `/account/devices`; a second use by the real device revokes the session.
+- App sessions: every refresh extends them by 30 days, but never beyond one year after sign-in
+  (`SESSION_MAX_AGE_S`); then the app signs in again. A stolen refresh token that is used before
+  the real device keeps its session alive until someone disconnects it under `/account/devices`
+  or the year ends; a second use by the real device revokes the session.
 - An admin of one team learns from the invitation answer (`license_required` or not) whether an
   address already holds a seat in another team of the same owner, while that owner has no
   active license. A hit sends a real invitation; 50 invitations per hour.

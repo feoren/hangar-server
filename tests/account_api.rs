@@ -497,6 +497,59 @@ async fn token_endpoint_with_json_and_form_and_oauth_errors() {
 }
 
 #[tokio::test]
+async fn app_sessions_end_after_a_year_however_often_they_refresh() {
+    let s = start(local()).await;
+    let app = &s.server.router;
+    let (_, refresh, _) = app_login(&s, "a@example.org", "Laptop").await;
+    let db = &s.server.state.relay.db;
+    let refresh_with = |token: String| async move {
+        call(
+            app,
+            "POST",
+            "/api/v1/oauth/token",
+            &[],
+            pairs(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &token),
+                ("client_id", "hangar-desktop"),
+            ]),
+        )
+        .await
+    };
+
+    // Signed in 364 days ago: the refresh still works, but the session ends on its first
+    // birthday instead of 30 days later.
+    let now = hangar_server::util::now_s();
+    let year = hangar_server::identity::auth::SESSION_MAX_AGE_S;
+    sqlx::query("UPDATE auth_sessions SET created_at = ? WHERE kind = 'app'")
+        .bind(now - year + 86_400)
+        .execute(db)
+        .await
+        .unwrap();
+    let rotated = refresh_with(refresh).await;
+    assert_eq!(rotated.status, StatusCode::OK, "{}", rotated.body);
+    let (expires,): (i64,) =
+        sqlx::query_as("SELECT expires_at FROM auth_sessions WHERE kind = 'app'")
+            .fetch_one(db)
+            .await
+            .unwrap();
+    assert!(
+        expires <= now + 86_400 + 5,
+        "session runs past a year: {expires}"
+    );
+
+    // A year and a day: the next refresh is refused.
+    sqlx::query("UPDATE auth_sessions SET created_at = ?, expires_at = ? WHERE kind = 'app'")
+        .bind(now - year - 86_400)
+        .bind(now - 86_400)
+        .execute(db)
+        .await
+        .unwrap();
+    let next = rotated.json()["refresh_token"].as_str().unwrap().to_owned();
+    refresh_with(next).await.oauth("invalid_grant");
+}
+
+#[tokio::test]
 async fn revocation_ends_the_whole_device_session() {
     let s = start(local()).await;
     let app = &s.server.router;

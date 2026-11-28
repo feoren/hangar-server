@@ -33,6 +33,9 @@ pub const CLIENT_IDS: [&str; 2] = ["hangar-desktop", "hangar"];
 pub const SCOPE: &str = "team";
 pub const ACCESS_TTL_S: i64 = 3600;
 pub const REFRESH_TTL_S: i64 = 30 * 86_400;
+/// Absolute lifetime of an app session: refreshing extends it by [`REFRESH_TTL_S`], but never
+/// beyond this age; then the app signs in again (as after 30 days without use).
+pub const SESSION_MAX_AGE_S: i64 = 365 * 86_400;
 pub const BROWSER_TTL_S: i64 = 12 * 3600;
 pub const MAGIC_TTL_S: i64 = 15 * 60;
 pub const ADMIN_LINK_TTL_S: i64 = 60 * 60;
@@ -204,9 +207,12 @@ async fn issue_app_tokens(
 ) -> Result<TokenResponse, sqlx::Error> {
     let access = store_token(tx, session_id, "access", "hta_", ACCESS_TTL_S, now).await?;
     let refresh = store_token(tx, session_id, "refresh", "htr_", REFRESH_TTL_S, now).await?;
-    sqlx::query("UPDATE auth_sessions SET expires_at = ?, last_used_at = ? WHERE id = ?")
-        .bind(now + REFRESH_TTL_S)
-        .bind(now)
+    sqlx::query(
+        "UPDATE auth_sessions SET expires_at = MIN(?, created_at + ?), last_used_at = ? WHERE id = ?",
+    )
+    .bind(now + REFRESH_TTL_S)
+    .bind(SESSION_MAX_AGE_S)
+    .bind(now)
         .bind(session_id)
         .execute(&mut **tx)
         .await?;
