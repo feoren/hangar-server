@@ -374,6 +374,7 @@ pub async fn set_member_removed(
 /// Records a member as removed, even if it never connected: this way it cannot get in with a
 /// ticket issued before the removal.
 pub async fn mark_member_removed(db: &Db, team: &str, member: &str, now: u64) -> Result<()> {
+    let mut tx = begin_write(db).await?;
     sqlx::query(
         "INSERT INTO relay_members (team_id, member, role, first_seen, last_seen, removed_at) \
          VALUES (?, ?, 'member', ?, ?, ?) \
@@ -384,8 +385,16 @@ pub async fn mark_member_removed(db: &Db, team: &str, member: &str, now: u64) ->
     .bind(i64_of(now))
     .bind(i64_of(now))
     .bind(i64_of(now))
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    // `team_devices` no longer lists them, but they would still count against the limits per
+    // member and team. Admitted again, the app sends its keys at the next `hello`.
+    sqlx::query("DELETE FROM relay_device_keys WHERE team_id = ? AND member = ?")
+        .bind(team)
+        .bind(member)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -593,6 +602,14 @@ pub async fn purge(db: &Db, now_s: i64, transcript_cutoff_ms: u64) -> Result<()>
         .bind(now_s.saturating_sub(30 * 86_400).saturating_mul(1000))
         .execute(db)
         .await?;
+    // Device keys of removed members (rows from before `mark_member_removed` deleted them).
+    sqlx::query(
+        "DELETE FROM relay_device_keys WHERE EXISTS (SELECT 1 FROM relay_members m \
+         WHERE m.team_id = relay_device_keys.team_id AND m.member = relay_device_keys.member \
+         AND m.removed_at IS NOT NULL)",
+    )
+    .execute(db)
+    .await?;
     // Nothing reads `relay_devices` (device keys and blocks live per team in their own
     // tables); every `hello` refreshes `last_seen`, so only devices gone for long go.
     sqlx::query("DELETE FROM relay_devices WHERE last_seen < ?")

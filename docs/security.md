@@ -156,8 +156,9 @@ reversed without the key, but they can be compared within the epoch.
   under the same device ID are `conflict`, the same keys again are fine (the app sends them at
   every `hello`). A second connection of the member's account can therefore not swap its own
   keys in under the ID of a device waiting for admission.
-- Rows in `relay_device_keys` of devices never admitted and of removed members are kept and
-  count against 16 devices per member and 512 per team.
+- Rows in `relay_device_keys` of removed members are deleted with the removal (older ones by the
+  hourly housekeeping). Rows of devices never admitted are kept and count against 16 devices
+  per member and 512 per team; only the member's own account can create them.
 - Rate limiting and operation IDs live in the memory of a single process; multiple nodes would
   need Redis or the database.
 - Passkeys and OIDC (GitHub, self-hosted forges) are planned for later.

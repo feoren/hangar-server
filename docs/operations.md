@@ -112,7 +112,7 @@ published port). Admin commands: `docker exec hangar-server hangar-server teams`
   32 MiB and the replay window at most 4 MiB.
 - **Housekeeping** (hourly): used ticket IDs after expiry, processed revocations after 30 days,
   transcripts after `TRANSCRIPT_RETENTION_DAYS` (in batches of 500, each a short write), and devices in `relay_devices` not seen for
-  90 days (the table is only written, every `hello` refreshes it).
+  90 days (the table is only written, every `hello` refreshes it), device keys of removed members.
 
 ## Running on a Strato V-Server
 

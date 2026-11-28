@@ -865,3 +865,46 @@ async fn device_keys_are_fixed_once_the_log_lists_the_device() {
             .await
     ));
 }
+
+/// Device keys of a removed member leave the table: they are listed nowhere, but would still
+/// count against the limits per member and team. Rows left over from before go with the
+/// hourly housekeeping.
+#[tokio::test]
+async fn removing_a_member_deletes_its_device_keys() {
+    let s = start_official().await;
+    let (_log, _alice, _a, _bob, _b) = team(&s).await;
+    let relay = s.server.state.relay.clone();
+    let count = |member: &'static str| {
+        let db = relay.db.clone();
+        async move {
+            let (n,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM relay_device_keys WHERE team_id = 't' AND member = ?",
+            )
+            .bind(member)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            n
+        }
+    };
+    assert_eq!(count("bob").await, 1);
+
+    let now = hangar_server::util::now_s() as u64 * 1000;
+    relay.revoke_member("t", "bob", now).await.unwrap();
+    assert_eq!(count("bob").await, 0);
+    assert_eq!(count("alice").await, 1, "other members keep theirs");
+
+    // A row from before the change: housekeeping removes it.
+    sqlx::query(
+        "INSERT INTO relay_device_keys (team_id, member, device, sign_key, kem_key, proof, keys_at) \
+         SELECT team_id, 'bob', 'bob-old', sign_key, kem_key, proof, keys_at FROM relay_device_keys \
+         WHERE team_id = 't' AND member = 'alice'",
+    )
+    .execute(&relay.db)
+    .await
+    .unwrap();
+    assert_eq!(count("bob").await, 1);
+    relay.housekeeping().await;
+    assert_eq!(count("bob").await, 0);
+    assert_eq!(count("alice").await, 1);
+}
