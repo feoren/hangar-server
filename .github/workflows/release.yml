@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -35,11 +35,10 @@ jobs:
       - name: Tests
         run: cargo test --locked --no-fail-fast
 
-      # RUSTSEC-2026-0459: assessed and accepted, see docs/dependencies.md and ci.yml.
       - name: Dependency audit
         run: |
           cargo install cargo-audit --version 0.22.2 --locked
-          cargo audit --file Cargo.lock --ignore RUSTSEC-2026-0459
+          cargo audit --file Cargo.lock
 
   image:
     needs: checks
@@ -52,7 +51,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

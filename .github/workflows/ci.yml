@@ -19,7 +19,7 @@ jobs:
     steps:
       # Third-party actions are pinned to a commit (a tag can be moved); Dependabot proposes
       # updates.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -58,11 +58,9 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
 
-      # RUSTSEC-2026-0459 (bundled SQLite) has been assessed and accepted until sqlx has a version
-      # with libsqlite3-sys >= 0.39 (docs/dependencies.md). Only this one ID is allowed; any other
-      # finding fails the job. Remove the exception with the sqlx update.
+      # Any finding fails the job.
       - name: Rust dependencies
-        run: cargo audit --file Cargo.lock --ignore RUSTSEC-2026-0459
+        run: cargo audit --file Cargo.lock
 
       # Crates only from crates.io and only under the licenses listed in deny.toml.
       - name: Install cargo-deny
@@ -76,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -101,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

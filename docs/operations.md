@@ -218,7 +218,7 @@ docker run --rm -v <project>_team-data:/data -v /root/backup:/backup \
 
 `docker volume ls` shows the volume name (the prefix is the directory name of the Compose
 project). Run the backup daily via cron and copy it off the server; never copy a lone `-wal`
-file along with it (see RUSTSEC-2026-0459 in docs/dependencies.md). Restoring: stop the
+file along with it. Restoring: stop the
 container, place the file in the volume as `hangar-team.db` (remove old `-wal`/`-shm`), start.
 [UNVERIFIED: the helper image `keinos/sqlite3` is an example; any image with `sqlite3` 3.27 or
 later will do.]

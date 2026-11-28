@@ -13,13 +13,13 @@ for the Unicode tables documented by the app).
 | axum | 0.8.9 | MIT | HTTP and WebSocket, required by the plan; tokio project, actively maintained | actix-web (own runtime), hyper directly (a lot of custom code) |
 | hyper, hyper-util | 1.9 / 0.1.20 | MIT | The HTTP server loop (`serve_until`): `axum::serve` builds hyper without a timer, so there is no deadline for request headers (slowloris). Both are already in the tree through axum | `axum::serve` and a reverse proxy that buffers headers |
 | tokio | 1.54 | MIT | Runtime, timers, signals; the standard in the Rust ecosystem | smol (smaller ecosystem) |
-| sqlx | 0.9.0 | MIT/Apache-2.0 | SQLite (WAL), migrations (`migrate!` embeds `migrations/`); required by the plan; `sqlite-bundled` builds SQLite in (static binary) | rusqlite (synchronous, own pooling) |
+| sqlx | 0.9.1 | MIT/Apache-2.0 | SQLite (WAL), migrations (`migrate!` embeds `migrations/`); required by the plan; `sqlite-bundled` builds SQLite in (static binary, SQLite 3.54.1 through `libsqlite3-sys` 0.39.1) | rusqlite (synchronous, own pooling) |
 | serde, serde_json | 1 | MIT/Apache-2.0 | JSON frames and documents, as in the app | none sensible |
 | thiserror | 2 | MIT/Apache-2.0 | Error types, as in the app | by hand |
-| ed25519-dalek | 2.2 | BSD-3-Clause | Verifying tickets and licenses, issuing tickets in self-hosting; `verify_strict`; dalek-cryptography, audited and widely used. Version 3.0 has been released but is young; 2.2 shares sha2 0.10 with the rest of the tree | ring (no Ed25519 import of raw keys in all variants), libsodium (C) |
-| sha2 0.10, hmac 0.12, subtle 2.6 | | MIT/Apache-2.0 or BSD-3-Clause | Token hashes, HMAC for CSRF and rate limiting keys, constant-time comparison; RustCrypto | ring |
-| base64 | 0.22 | MIT/Apache-2.0 | base64url without padding, strict | by hand |
-| getrandom | 0.3 | MIT/Apache-2.0 | Randomness directly from the operating system for tokens and keys | rand (larger, unnecessary here) |
+| ed25519-dalek | 3 | BSD-3-Clause | Verifying tickets and licenses, issuing tickets in self-hosting; `verify_strict`; dalek-cryptography, audited and widely used. The same version as `hangar-team-crypto` | ring (no Ed25519 import of raw keys in all variants), libsodium (C) |
+| sha2 0.11, hmac 0.13, subtle 2.6 | | MIT/Apache-2.0 or BSD-3-Clause | Token hashes, HMAC for CSRF and rate limiting keys, constant-time comparison; RustCrypto | ring |
+| base64 | 0.23 | MIT/Apache-2.0 | base64url without padding, strict | by hand |
+| getrandom | 0.4 | MIT/Apache-2.0 | Randomness directly from the operating system for tokens and keys | rand (larger, unnecessary here) |
 | futures-util | 0.3 | MIT/Apache-2.0 | `split` of the WebSocket into reading and writing | already in the tree via axum |
 | tracing, tracing-subscriber | 0.1 / 0.3 | MIT | Structured JSON logging, required by the plan | log + env_logger (no JSON) |
 | dotenvy | 0.15 | MIT | Reading `.env` (maintained successor of dotenv) | environment variables only |
@@ -30,7 +30,7 @@ for the Unicode tables documented by the app).
 `tower` 0.5 (MIT, without features): `Layer` puts the client address in front of the router per
 connection in `serve_until`; already in the tree through axum.
 
-Tests only: `tokio-tungstenite` 0.29 (MIT, WebSocket client, same tungstenite version as axum),
+Tests only: `tokio-tungstenite` 0.30 (MIT, WebSocket client),
 `tower` 0.5 with `util` (`oneshot` against the router), `http-body-util` 0.1 (MIT).
 
 Deliberately not used: `tower-http` (CORS, headers and limits are a few lines of custom
@@ -44,15 +44,8 @@ list there fails the check. Besides the licenses above the list allows 0BSD, Zli
 (Unicode tables) and CDLA-Permissive-2.0 (the CA list in `webpki-roots`).
 
 Maintenance: run `cargo update` only selectively, then `cargo test`; check security advisories
-with `cargo audit` (cargo-audit 0.22.2, as of 2026-11-09: 271 dependencies, one finding).
+with `cargo audit` (cargo-audit 0.22.2) and `cargo deny check` (as of 2026-11-28: no findings).
 
-Open finding: RUSTSEC-2026-0459 (CVE-2026-119375, medium, 6.8) in `libsqlite3-sys` 0.37.0,
-which `sqlx-sqlite` 0.9.0 requires as a fixed version. The bundled SQLite before 3.54.0 can
-return uninitialized memory when it opens a database together with a manipulated `-wal` file of
-a different page size. The attack vector is local only: the server opens exclusively its own
-file in its own volume. Anyone who can write there already controls the server. Consequence for
-operations: only restore your own backups, never copy along a foreign `-wal` file
-(`sqlite3 .backup` does not create one). Fix as soon as sqlx publishes a version with
-`libsqlite3-sys` >= 0.39; accepted deliberately until then. Locally, `cargo audit` keeps
-reporting the finding; only the CI (`.github/workflows/ci.yml`) allows exactly this ID, so that
-new findings do not disappear behind a permanently red job. Remove it there with the sqlx update.
+RUSTSEC-2026-0459 (CVE-2026-119375, bundled SQLite before 3.54.0 with a manipulated `-wal`
+file) is fixed since 0.8.1: sqlx 0.9.1 allows `libsqlite3-sys` 0.39.1 with SQLite 3.54.1, and the
+CI no longer ignores any advisory.
