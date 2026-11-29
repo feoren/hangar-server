@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/feoren/hangar-server/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/feoren/hangar-server/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/feoren/hangar-server/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/feoren/hangar-server"></a>
+  <a href="https://github.com/feoren/hangar-server/releases/latest"><img alt="Latest beta release" src="https://img.shields.io/github/v/release/feoren/hangar-server?label=beta&color=d29922"></a>
   <a href="https://github.com/feoren/hangar-server/pkgs/container/hangar-server"><img alt="Docker image on ghcr.io" src="https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white"></a>
   <a href="LICENSE"><img alt="License: Elastic 2.0" src="https://img.shields.io/badge/license-Elastic%202.0-blue"></a>
 </p>
@@ -36,6 +36,9 @@ and passes on data it cannot read.
 - **Little upkeep.** Updates use the same command, the database updates itself, and Hangar
   reconnects on its own.
 - **Free for one person.** Teams need a license for the seats they use.
+
+> **Beta.** Hangar Server is in beta, like the Hangar app: details can still change between
+> versions. Back up your data before an update (see [Running your server](#running-your-server)).
 
 ## Do I need this?
 

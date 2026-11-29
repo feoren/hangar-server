@@ -10,10 +10,10 @@ use crate::mail::i18n::{fill, pick, strings, Strings};
 use crate::mail::templates::escape;
 use crate::util::{ct_eq, hmac_hex};
 
-const CSS: &str = r#":root{--canvas:#eef1f5;--panel:#fff;--border:#dde3ea;--text:#0e1116;--muted:#59636e;--primary:#0969da;--primary-hover:#0860ca;--on-primary:#fff;--error:#cf222e;--ok:#1a7f37;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--canvas:#0a0d11;--panel:#0e1116;--border:#262e39;--text:#e6edf3;--muted:#8592a3;--primary:#5aa9ff;--primary-hover:#7dbbff;--on-primary:#06121f;--error:#f47067;--ok:#57ab5a}}
+const CSS: &str = r#":root{--canvas:#eef1f5;--panel:#fff;--border:#dde3ea;--text:#0e1116;--muted:#59636e;--primary:#0969da;--primary-hover:#0860ca;--on-primary:#fff;--error:#cf222e;--ok:#1a7f37;--beta:#9a6700;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--canvas:#0a0d11;--panel:#0e1116;--border:#262e39;--text:#e6edf3;--muted:#8592a3;--primary:#5aa9ff;--primary-hover:#7dbbff;--on-primary:#06121f;--error:#f47067;--ok:#57ab5a;--beta:#d29922}}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--canvas);color:var(--text);font:16px/1.5 'Inter Variable','Segoe UI Variable','Segoe UI',system-ui,-apple-system,sans-serif;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px}
-main{width:100%;max-width:480px}.brand{display:flex;gap:10px;align-items:center;font-weight:700;font-size:18px;margin:0 0 16px}.mark{width:28px;height:28px;flex:none;display:block}
+main{width:100%;max-width:480px}.brand{display:flex;gap:10px;align-items:center;font-weight:700;font-size:18px;margin:0 0 16px}.mark{width:28px;height:28px;flex:none;display:block}.beta{font-size:12px;font-weight:600;line-height:1;padding:4px 8px;border:1px solid currentColor;border-radius:999px;color:var(--beta)}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px}h1{font-size:20px;margin:0 0 12px}p{margin:0 0 16px}.muted{color:var(--muted);font-size:14px}.error{color:var(--error)}.ok{color:var(--ok)}
 .code{font:600 28px/1.2 'Cascadia Mono',ui-monospace,Consolas,monospace;letter-spacing:.08em;margin:0 0 20px}label{display:block;font-size:14px;margin:0 0 6px}
 input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--canvas);color:var(--text);font:inherit;margin:0 0 16px}
@@ -61,7 +61,7 @@ pub fn t(headers: &HeaderMap, config: &Config) -> (&'static str, &'static String
 pub fn page(lang: &str, title: &str, body: &str, status: StatusCode) -> Response {
     let dir = if strings(lang).rtl { "rtl" } else { "ltr" };
     let html = format!(
-        r#"<!DOCTYPE html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>{title} · Hangar</title><link rel="stylesheet" href="/assets/style.css"></head><body><main><div class="brand">{logo}<span>Hangar Server</span></div><section class="card">{body}</section></main></body></html>"#,
+        r#"<!DOCTYPE html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>{title} · Hangar</title><link rel="stylesheet" href="/assets/style.css"></head><body><main><div class="brand">{logo}<span>Hangar Server</span><span class="beta">Beta</span></div><section class="card">{body}</section></main></body></html>"#,
         lang = escape(lang),
         title = escape(title),
         logo = LOGO,
