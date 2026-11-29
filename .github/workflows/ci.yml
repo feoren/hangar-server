@@ -11,11 +11,20 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
     # A hanging test must not occupy a runner for six hours.
     timeout-minutes: 45
+    # No incremental data and no debug info keep target/ small enough for the repository cache.
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       # Third-party actions are pinned to a commit (a tag can be moved); Dependabot proposes
       # updates.
@@ -24,9 +33,22 @@ jobs:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        id: toolchain
         with:
           toolchain: stable
           components: rustfmt, clippy
+
+      # Registry, git sources and build output; the key changes with the compiler and Cargo.lock.
+      # Only CI uses a cache; the release build always starts from scratch.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
 
       # --locked: the build uses exactly Cargo.lock and fails if it would have to change it.
       - name: Rust
@@ -52,8 +74,17 @@ jobs:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        id: toolchain
         with:
           toolchain: stable
+
+      # The two tools in their fixed versions; cargo install skips a version already installed.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/bin/cargo-deny
+          key: cargo-tools-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-audit-0.22.2-deny-0.20.2
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
