@@ -196,7 +196,9 @@ reversed without the key, but they can be compared within the epoch.
   member. Replay windows: once all of them together hold more than 32 MiB, every team that
   writes keeps only 128 KiB (older cursors get a snapshot), so beyond 32 MiB each loaded team
   adds at most that much. The limits per team alone would let one account with many teams fill
-  the memory.
+  the memory. Both limits are exact: a claim is checked against all teams and entered in one
+  step, and an event counts before its team learns whether the windows are full, so teams that
+  work at the same moment cannot pass a limit together.
 - The device ID in `hello` is chosen by the client. On protocol version 3 the connection proves
   that it holds the signing key the membership log lists for it (`device.prove` against the
   `welcome`'s random challenge); until then, and on every version for a device the log does not

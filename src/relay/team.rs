@@ -8,7 +8,7 @@
 //! to all receivers in sequence order.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use axum::extract::ws::Utf8Bytes;
@@ -74,40 +74,90 @@ pub const SMALL_WINDOW_BYTES: usize = 128 * 1024;
 /// Memory shared by all loaded teams: claim bytes per team and member, and the bytes of all
 /// replay windows. A team keeps its own entries current and removes them when it is dropped
 /// (unloaded or deleted).
+///
+/// The limits are exact, not approximate. Entries belong to one loaded instance of a team
+/// (`Budget::instance`), not to its ID: a deleted team that is still being dropped and its
+/// successor under the same ID never share or clear each other's entry. A claim is checked
+/// and entered under one lock (`try_set_claims`), and an event reserves its bytes in the
+/// window count before the team learns whether the windows are crowded (`reserve_window`), so
+/// teams working at the same moment cannot pass a limit together.
 #[derive(Default)]
 pub struct Budget {
-    claims: std::sync::Mutex<HashMap<String, HashMap<MemberId, usize>>>,
+    claims: std::sync::Mutex<HashMap<u64, HashMap<MemberId, usize>>>,
     window_bytes: AtomicUsize,
+    instances: AtomicU64,
 }
 
 impl Budget {
-    /// Claim bytes outside `team`: of `member`, and of everyone.
-    fn claims_elsewhere(&self, team: &str, member: &MemberId) -> (usize, usize) {
-        let Ok(claims) = self.claims.lock() else {
-            return (usize::MAX / 4, usize::MAX / 4);
-        };
-        let others = claims.iter().filter(|(id, _)| id.as_str() != team);
-        others.fold((0, 0), |(own, all), (_, members)| {
-            (
-                own + members.get(member).copied().unwrap_or(0),
-                all + members.values().sum::<usize>(),
-            )
-        })
+    /// The key of a newly loaded team for its entries here.
+    fn instance(&self) -> u64 {
+        self.instances.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn set_claims(&self, team: &str, totals: HashMap<MemberId, usize>) {
+    /// Enters the claim bytes per member of one team instance, unless they would take `member`
+    /// over `member_limit` or everyone over `total_limit`, both counted over all instances.
+    /// Check and entry happen under one lock. `false`: refused, nothing changed.
+    fn try_set_claims(
+        &self,
+        instance: u64,
+        totals: HashMap<MemberId, usize>,
+        member: &MemberId,
+        member_limit: usize,
+        total_limit: usize,
+    ) -> bool {
+        let Ok(mut claims) = self.claims.lock() else {
+            return false;
+        };
+        let (mut own, mut all) = (0usize, 0usize);
+        for members in claims
+            .iter()
+            .filter(|(id, _)| **id != instance)
+            .map(|(_, members)| members)
+            .chain(std::iter::once(&totals))
+        {
+            own = own.saturating_add(members.get(member).copied().unwrap_or(0));
+            all = all.saturating_add(members.values().sum::<usize>());
+        }
+        if own > member_limit || all > total_limit {
+            return false;
+        }
+        claims.insert(instance, totals);
+        true
+    }
+
+    /// Replaces the claim bytes of one team instance without a check: for claims that went
+    /// away (nothing can exceed a limit by shrinking).
+    fn set_claims(&self, instance: u64, totals: HashMap<MemberId, usize>) {
         if let Ok(mut claims) = self.claims.lock() {
             if totals.is_empty() {
-                claims.remove(team);
+                claims.remove(&instance);
             } else {
-                claims.insert(team.to_owned(), totals);
+                claims.insert(instance, totals);
             }
         }
     }
 
+    /// Adds the bytes of a new event to the count of all windows and returns the count
+    /// including them: every team that writes at the same moment sees the others' bytes.
+    fn reserve_window(&self, bytes: usize) -> usize {
+        self.window_bytes.fetch_add(bytes, Ordering::AcqRel) + bytes
+    }
+
+    /// Gives back the bytes of events that left a window.
+    fn release_window(&self, bytes: usize) {
+        self.window_bytes.fetch_sub(bytes, Ordering::AcqRel);
+    }
+
     /// Bytes of all replay windows (for tests and diagnostics).
     pub fn window_bytes(&self) -> usize {
-        self.window_bytes.load(Ordering::Relaxed)
+        self.window_bytes.load(Ordering::Acquire)
+    }
+
+    /// Test hook: counts `bytes` as held by replay windows of other teams, to reach
+    /// `MAX_WINDOW_BYTES_TOTAL` without filling that many windows.
+    #[doc(hidden)]
+    pub fn occupy_window_bytes(&self, bytes: usize) {
+        self.window_bytes.fetch_add(bytes, Ordering::AcqRel);
     }
 }
 /// Claims of a device that has been offline this long expire (in milliseconds).
@@ -295,6 +345,8 @@ fn blob_kind(kind: BlobKind) -> &'static str {
 pub struct Team {
     pub id: String,
     budget: Arc<Budget>,
+    /// This loaded team's key in the shared budget (`Budget::instance`).
+    instance: u64,
     team: TeamId,
     policy: Policy,
     log: EventLog<ServerMessage>,
@@ -408,6 +460,7 @@ impl Team {
         }
         let mut loaded = Team {
             id: id.to_owned(),
+            instance: budget.instance(),
             budget,
             team,
             policy,
@@ -452,14 +505,20 @@ impl Team {
         self.book.epoch()
     }
 
-    /// Writes this team's claim bytes per member into the shared budget.
-    fn publish_claims(&self) {
+    /// This team's claim bytes per member.
+    fn claim_totals(&self) -> HashMap<MemberId, usize> {
         let mut totals: HashMap<MemberId, usize> = HashMap::new();
         for (holder, sessions) in &self.sessions {
             *totals.entry(holder.member.clone()).or_insert(0) += sessions.values().sum::<usize>();
         }
         totals.retain(|_, bytes| *bytes > 0);
-        self.budget.set_claims(&self.id, totals);
+        totals
+    }
+
+    /// Writes this team's claim bytes per member into the shared budget, after claims went
+    /// away. A new or replaced claim goes through `Budget::try_set_claims` instead.
+    fn publish_claims(&self) {
+        self.budget.set_claims(self.instance, self.claim_totals());
     }
 
     /// Nothing connected, nothing held, nothing remembered: may be unloaded from memory.
@@ -754,29 +813,14 @@ impl Team {
 
     /// Appends a logged event and keeps the replay window within `REPLAY_WINDOW_BYTES`, or
     /// within `SMALL_WINDOW_BYTES` while all windows together exceed `MAX_WINDOW_BYTES_TOTAL`.
+    ///
+    /// The event's bytes enter the shared count first, and that count decides whether the
+    /// windows are crowded: two teams writing at the same moment each see the other's event.
+    /// What leaves this window on the way is given back afterwards.
     fn log_push(&mut self, message: ServerMessage) -> Seq {
-        let before = self.window_bytes;
-        let seq = self.log_push_inner(message);
-        self.account_window(before);
-        seq
-    }
-
-    /// Carries the change of this team's window into the shared budget.
-    fn account_window(&self, before: usize) {
-        let now = self.window_bytes;
-        if now >= before {
-            self.budget
-                .window_bytes
-                .fetch_add(now - before, Ordering::Relaxed);
-        } else {
-            self.budget
-                .window_bytes
-                .fetch_sub(before - now, Ordering::Relaxed);
-        }
-    }
-
-    fn log_push_inner(&mut self, message: ServerMessage) -> Seq {
         let size = serde_json::to_string(&message).map_or(0, |text| text.len());
+        let before = self.window_bytes;
+        let crowded = self.budget.reserve_window(size) > MAX_WINDOW_BYTES_TOTAL;
         let seq = self.log.push(message);
         // The log drops its oldest event at `REPLAY_WINDOW` events; so does the mirror.
         if self.window.len() == REPLAY_WINDOW {
@@ -786,13 +830,13 @@ impl Team {
         }
         self.window.push_back((seq, size));
         self.window_bytes += size;
-        let crowded =
-            self.budget.window_bytes.load(Ordering::Relaxed) + size > MAX_WINDOW_BYTES_TOTAL;
         if self.window_bytes > REPLAY_WINDOW_BYTES {
             self.shrink_window(REPLAY_WINDOW_BYTES / 4 * 3);
         } else if crowded && self.window_bytes > SMALL_WINDOW_BYTES {
             self.shrink_window(SMALL_WINDOW_BYTES / 4 * 3);
         }
+        self.budget
+            .release_window((before + size).saturating_sub(self.window_bytes));
         seq
     }
 
@@ -1952,21 +1996,32 @@ impl Team {
                         || member_sessions >= MAX_SESSIONS_PER_MEMBER);
                 let member_here = member_bytes - freed + bytes;
                 let team_here = team_bytes - freed + bytes;
-                let (member_elsewhere, all_elsewhere) =
-                    self.budget.claims_elsewhere(&self.id, &who.member);
-                let too_large = member_here > limits.claim_bytes_per_member
-                    || team_here > limits.claim_bytes_per_team
-                    || member_elsewhere + member_here
-                        > limits.claim_bytes_per_member * CLAIM_TEAMS_PER_MEMBER
-                    || all_elsewhere + team_here > MAX_CLAIM_BYTES_TOTAL;
-                if too_many || too_large {
+                let fits_here = !too_many
+                    && member_here <= limits.claim_bytes_per_member
+                    && team_here <= limits.claim_bytes_per_team;
+                // The limits over all teams are checked and taken in one step, with this
+                // team's totals as they would be with the claim.
+                let fits = fits_here && {
+                    let mut totals = self.claim_totals();
+                    totals.insert(who.member.clone(), member_here);
+                    totals.retain(|_, held| *held > 0);
+                    self.budget.try_set_claims(
+                        self.instance,
+                        totals,
+                        &who.member,
+                        limits
+                            .claim_bytes_per_member
+                            .saturating_mul(CLAIM_TEAMS_PER_MEMBER),
+                        MAX_CLAIM_BYTES_TOTAL,
+                    )
+                };
+                if !fits {
                     (Vec::new(), Some(Err(error(ErrorCode::Limit))), None)
                 } else {
                     self.sessions
                         .entry(who.clone())
                         .or_default()
                         .insert(m.session.clone(), bytes);
-                    self.publish_claims();
                     let session = SessionRef {
                         holder: who.clone(),
                         session: m.session,
@@ -2475,10 +2530,8 @@ fn log_refused(refused: &LogError) -> Reply {
 impl Drop for Team {
     /// An unloaded or deleted team gives its share of the shared budget back.
     fn drop(&mut self) {
-        self.budget.set_claims(&self.id, HashMap::new());
-        self.budget
-            .window_bytes
-            .fetch_sub(self.window_bytes, Ordering::Relaxed);
+        self.budget.set_claims(self.instance, HashMap::new());
+        self.budget.release_window(self.window_bytes);
     }
 }
 
@@ -2494,4 +2547,83 @@ pub struct HandleLimits {
 /// Memory a claim holds in the board: its file hashes and the encrypted detail.
 fn claim_bytes(files: &[PathHashes], detail: Option<&Sealed>) -> usize {
     std::mem::size_of_val(files) + detail.map_or(0, |d| d.data.as_str().len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn member(name: &str) -> MemberId {
+        MemberId::new(name).unwrap()
+    }
+
+    fn held(name: &str, bytes: usize) -> HashMap<MemberId, usize> {
+        HashMap::from([(member(name), bytes)])
+    }
+
+    #[test]
+    fn claims_of_all_instances_count_against_the_limits() {
+        let budget = Budget::default();
+        let (a, b, c) = (budget.instance(), budget.instance(), budget.instance());
+        let alice = member("alice");
+        assert!(budget.try_set_claims(a, held("alice", 60), &alice, 100, 150));
+        // Alice's own limit over all teams: 60 elsewhere and 41 here are one byte too many.
+        assert!(!budget.try_set_claims(b, held("alice", 41), &alice, 100, 150));
+        assert!(budget.try_set_claims(b, held("alice", 40), &alice, 100, 150));
+        // Everyone's limit: 100 of Alice and 51 of Bob.
+        let bob = member("bob");
+        assert!(!budget.try_set_claims(c, held("bob", 51), &bob, 100, 150));
+        assert!(budget.try_set_claims(c, held("bob", 50), &bob, 100, 150));
+        // A refused entry changed nothing, and replacing an instance's entry does not count
+        // its old bytes.
+        assert!(budget.try_set_claims(a, held("alice", 60), &alice, 100, 150));
+    }
+
+    #[test]
+    fn an_instance_only_clears_its_own_claims() {
+        let budget = Budget::default();
+        // The same team, loaded again while the deleted instance is still being dropped.
+        let (old, new) = (budget.instance(), budget.instance());
+        let alice = member("alice");
+        assert!(budget.try_set_claims(old, held("alice", 30), &alice, 100, 100));
+        assert!(budget.try_set_claims(new, held("alice", 50), &alice, 100, 100));
+        budget.set_claims(old, HashMap::new());
+        // The successor's 50 bytes are still counted: 51 more do not fit, 50 do.
+        let other = budget.instance();
+        assert!(!budget.try_set_claims(other, held("alice", 51), &alice, 100, 100));
+        assert!(budget.try_set_claims(other, held("alice", 50), &alice, 100, 100));
+    }
+
+    #[test]
+    fn concurrent_claims_never_exceed_the_limit() {
+        let budget = Arc::new(Budget::default());
+        let alice = member("alice");
+        let threads: Vec<_> = (0..16)
+            .map(|_| {
+                let (budget, alice) = (budget.clone(), alice.clone());
+                std::thread::spawn(move || {
+                    let instance = budget.instance();
+                    budget.try_set_claims(instance, held("alice", 10), &alice, 50, 1_000)
+                })
+            })
+            .collect();
+        let accepted = threads
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .filter(|ok| *ok)
+            .count();
+        assert_eq!(
+            accepted, 5,
+            "exactly 50 bytes fit, however the threads interleave"
+        );
+    }
+
+    #[test]
+    fn a_window_event_sees_the_bytes_reserved_before_it() {
+        let budget = Budget::default();
+        assert_eq!(budget.reserve_window(30), 30);
+        assert_eq!(budget.reserve_window(12), 42);
+        budget.release_window(30);
+        assert_eq!(budget.window_bytes(), 12);
+    }
 }
