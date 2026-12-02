@@ -122,6 +122,18 @@ impl Client {
         }
     }
 
+    /// Like `connect`, but a refused upgrade (503 at a connection limit) is `None`.
+    pub async fn try_connect(addr: SocketAddr) -> Option<Client> {
+        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/v1/live"))
+            .await
+            .ok()?;
+        Some(Client {
+            ws,
+            next: 0,
+            closed: None,
+        })
+    }
+
     pub fn op(&mut self) -> String {
         self.next += 1;
         format!("op-{}-{}", self.next, random_id())

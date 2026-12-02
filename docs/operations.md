@@ -252,7 +252,7 @@ All keys with explanations are in [.env.example](../.env.example). The most impo
 | `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Forwarded-For` itself (Caddy does) |
 | `REQUIRE_DEVICE_PROOF` | default `false`. `true` serves only apps of protocol version 3 and newer, which prove at every sign-in that they hold their device key; older apps get "update required". Turn it on once every member runs a version 3 app ([docs/protocol.md](protocol.md), "Proof of possession") |
 | `REVOCATION_URL`, `RELAY_REVOCATION_TOKEN` | official: signed revocation list from the website, every 15 s ([docs/revocation-format.md](revocation-format.md)) |
-| `MAX_CONNECTIONS`, `MAX_CONNECTIONS_PER_IP` | default 200 and 20; plan for about 2 MiB of memory per connection plus 64 MiB, the server warns at startup when the memory limit does not fit |
+| `MAX_CONNECTIONS`, `MAX_CONNECTIONS_PER_IP` | default 200 and 20; plan for about 2 MiB of memory per connection plus 64 MiB, the server warns at startup when the memory limit does not fit. Hangar holds one connection per shared project, and an office behind one address (NAT) shares the limit per address: raise `MAX_CONNECTIONS_PER_IP` when its apps and projects together need more than 20. After a restart 20 apps behind one address are back within seconds; a quarter of the limit may wait for its sign-in at once, the others retry |
 
 
 ## Self-hosting step by step

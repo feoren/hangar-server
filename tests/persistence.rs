@@ -417,3 +417,99 @@ fn shutdown_closes_live_connections_with_1012() {
     });
     server.join().unwrap();
 }
+
+/// Load: an office of 20 apps behind one address (NAT), one member each, all coming back in
+/// the same moment after a restart, with the relay's default limits (20 connections per
+/// address, of which 5 may be waiting for their first `hello`). Each app reconnects as Hangar
+/// does: at once, one quick retry, then a backoff that starts at 1 s and doubles, with jitter.
+/// Everyone is back within seconds, with every reservation still held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn twenty_apps_behind_one_address_return_after_a_restart() {
+    const APPS: u8 = 20;
+    let mut config = Config::for_tests(IdentityMode::Official, website_keys());
+    config.max_connections = 200;
+    config.max_connections_per_ip = APPS as usize;
+    let s = start(config.clone()).await;
+    assert_eq!(s.server.state.relay.max_waiting_per_address(), 5);
+    let mut before = Vec::new();
+    for n in 0..APPS {
+        let (mut c, _) = Client::join(s.addr, "office", &format!("m{n}"), Role::Member).await;
+        assert!(is_ack(&c.request("office", reserve(h(n))).await));
+        before.push(c);
+    }
+    let s2 = restart(s, config).await;
+    drop(before);
+
+    let started = std::time::Instant::now();
+    let apps: Vec<_> = (0..APPS)
+        .map(|n| {
+            let addr = s2.addr;
+            tokio::spawn(async move {
+                let who = format!("m{n}");
+                let mut attempts = 0u32;
+                loop {
+                    attempts += 1;
+                    if let Some(mut c) = Client::try_connect(addr).await {
+                        let op = c.op();
+                        c.send(
+                            &op,
+                            Some("office"),
+                            ClientMessage::Hello(Hello {
+                                ticket: Ticket::new(ticket(&who, "office", Role::Member)).unwrap(),
+                                device: device(&format!("{who}-device")),
+                                proto: ProtoRange::CURRENT,
+                                last_seq: None,
+                            }),
+                        )
+                        .await;
+                        // Snapshot, then the welcome.
+                        let mut held = 0;
+                        while let Some(frame) = c.recv().await {
+                            match frame.message {
+                                ServerMessage::TaskReserved(_) => held += 1,
+                                ServerMessage::Welcome(_) => return (c, attempts, held),
+                                ServerMessage::Err(e) => panic!("{who}: hello refused: {e:?}"),
+                                _ => {}
+                            }
+                        }
+                    }
+                    // Refused at a limit (503) or closed before the welcome: the second
+                    // attempt follows at once, later ones after the backoff.
+                    if attempts >= 2 {
+                        let cap = 1u64 << (attempts - 2).min(6);
+                        let jitter = (f64::from(n) * 0.618).fract();
+                        let wait = (cap as f64 * (0.5 + 0.5 * jitter)).max(1.0);
+                        tokio::time::sleep(std::time::Duration::from_secs_f64(wait)).await;
+                    }
+                }
+            })
+        })
+        .collect();
+    let mut back = Vec::new();
+    let mut most_attempts = 0;
+    for app in apps {
+        let joined = tokio::time::timeout(std::time::Duration::from_secs(20), app)
+            .await
+            .expect("an app was not back after 20 s")
+            .unwrap();
+        most_attempts = most_attempts.max(joined.1);
+        back.push(joined);
+    }
+    let took = started.elapsed();
+    eprintln!("20 apps back after {took:?}, at most {most_attempts} attempts per app");
+    assert!(
+        took < std::time::Duration::from_secs(10),
+        "the office needed {took:?} to come back"
+    );
+    assert_eq!(s2.server.state.relay.connection_count(), APPS as usize);
+    // The last one in saw every reservation in its snapshot.
+    let most_held = back.iter().map(|(_, _, held)| *held).max();
+    assert_eq!(
+        most_held,
+        Some(APPS as usize),
+        "reservations after the restart"
+    );
+    // The address is at its limit now: one more connection is refused, nobody is pushed out.
+    assert!(Client::try_connect(s2.addr).await.is_none());
+    assert_eq!(s2.server.state.relay.connection_count(), APPS as usize);
+}
