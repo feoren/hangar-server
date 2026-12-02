@@ -96,6 +96,14 @@ impl RateLimiter {
         entry.1 += 1;
         true
     }
+
+    /// Remembered keys of one scope (for tests and diagnostics).
+    pub fn keys(&self, scope: &str) -> usize {
+        let Ok(scopes) = self.scopes.lock() else {
+            return 0;
+        };
+        scopes.get(scope).map_or(0, |table| table.buckets.len())
+    }
 }
 
 #[cfg(test)]

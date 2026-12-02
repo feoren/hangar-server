@@ -2192,3 +2192,49 @@ async fn an_older_document_of_the_same_license_is_refused() {
     .await;
     assert_eq!(stored.json()["effectiveSeats"], 5, "{}", stored.body);
 }
+
+/// Security: in closed sign-up the limit per address only counts addresses that may sign in.
+/// Requests for unknown addresses leave nothing in that table, so they cannot fill it and
+/// silence the sign-in mails of real accounts.
+#[tokio::test]
+async fn magic_email_limit_counts_no_unknown_addresses() {
+    let mut config = local_config();
+    config.mail_transport = hangar_server::config::MailTransport::Log;
+    config.signup = hangar_server::config::Signup::Invite;
+    let dir = config.data_dir.join("mail");
+    let s = start(config).await;
+    let app = &s.server.router;
+    login(&s, "member@example.org").await;
+    let identity = s.server.state.identity.clone().expect("self-hosting");
+    let request = |email: String| async move {
+        call(
+            app,
+            "POST",
+            "/auth/email",
+            &[("origin", ORIGIN), ("accept-language", "en")],
+            Some(form(&[("email", &email)])),
+        )
+        .await
+        .status
+    };
+    for n in 0..10 {
+        let status = request(format!("stranger{n}@example.org")).await;
+        assert_eq!(status, StatusCode::OK, "the answer reveals nothing");
+    }
+    assert_eq!(
+        identity.limiter.keys("magic-email"),
+        0,
+        "unknown addresses are counted per address"
+    );
+
+    // A known address is counted and gets its mail.
+    assert_eq!(
+        request("member@example.org".to_owned()).await,
+        StatusCode::OK
+    );
+    assert_eq!(identity.limiter.keys("magic-email"), 1);
+    let mail = next_mail(&dir, 0).await;
+    assert!(mail.contains("/auth/magic/"), "sign-in mail for the member");
+    let mails = std::fs::read_dir(&dir).unwrap().count();
+    assert_eq!(mails, 1, "no mail for the unknown addresses");
+}
