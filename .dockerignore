@@ -9,3 +9,4 @@ tests
 testdata
 tools
 *.md
+!THIRD_PARTY_LICENSES.md

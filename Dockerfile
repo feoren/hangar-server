@@ -33,6 +33,9 @@ COPY --from=build /hangar-server /hangar-server
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /hangar-server /usr/local/bin/hangar-server
+# The Elastic License 2.0 asks that every copy comes with the license; the license texts of the
+# built-in crates go with it (tools/licenses.sh).
+COPY LICENSE THIRD_PARTY_LICENSES.md /licenses/
 # The data volume belongs to the user nonroot (65532) so that SQLite and the ticket key can be
 # written.
 COPY --from=build --chown=65532:65532 /data-empty /data

@@ -105,7 +105,8 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
    No `latest` tag. From the same build it takes the static binaries and creates the GitHub
    release (in a job of its own, the only one with write access to the repository) with
    `hangar-server-x86_64-linux-musl`, `hangar-server-aarch64-linux-musl`,
-   `install.sh`, `docker-compose.yml` and `SHA256SUMS`; `releases/latest/download/...` then
+   `install.sh`, `docker-compose.yml`, `LICENSE`, `THIRD_PARTY_LICENSES.md` and `SHA256SUMS`;
+   `releases/latest/download/...` then
    points to them. Image and files carry a signed build provenance (Sigstore); check it with
    `gh attestation verify oci://ghcr.io/feoren/hangar-server:<version> -R feoren/hangar-server`
    or `gh attestation verify <file> -R feoren/hangar-server`.

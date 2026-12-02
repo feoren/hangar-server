@@ -1,10 +1,13 @@
 # Dependencies
 
 Versions are pinned in `Cargo.lock` (`cargo build --locked`). Selection as of: 2026-11-09.
-All runtime dependencies are licensed under MIT, Apache-2.0, BSD-3-Clause or ISC (or dual
-licenses combining them) and are compatible with the server's Elastic License 2.0. The protocol
-crate adds `unicode-normalization` ((MIT OR Apache-2.0) AND Unicode-3.0, a permissive exception
-for the Unicode tables documented by the app).
+All runtime dependencies are licensed under MIT, Apache-2.0, BSD-3-Clause, ISC, 0BSD or Zlib
+(or dual licenses combining them), plus Unicode-3.0 for Unicode data tables (the ICU crates
+behind `idna`, and `unicode-normalization` from the protocol crate) and CDLA-Permissive-2.0 for
+the CA list in `webpki-roots`. All are permissive and compatible with the server's Elastic
+License 2.0; `deny.toml` allows exactly these. Their license texts are collected in
+`THIRD_PARTY_LICENSES.md` (`sh tools/licenses.sh`, checked in CI), which ships in the image
+under `/licenses` and with every release.
 
 | Crate | Version | License | Purpose and rationale | Alternative |
 | --- | --- | --- | --- | --- |

@@ -121,8 +121,8 @@ jobs:
           mkdir dist
           cp out/linux_amd64/hangar-server dist/hangar-server-x86_64-linux-musl
           cp out/linux_arm64/hangar-server dist/hangar-server-aarch64-linux-musl
-          cp install.sh docker-compose.yml dist/
-          (cd dist && sha256sum hangar-server-* install.sh docker-compose.yml > SHA256SUMS)
+          cp install.sh docker-compose.yml LICENSE THIRD_PARTY_LICENSES.md dist/
+          (cd dist && sha256sum hangar-server-* install.sh docker-compose.yml LICENSE THIRD_PARTY_LICENSES.md > SHA256SUMS)
           cat dist/SHA256SUMS
 
       # Verify with: gh attestation verify <file> -R feoren/hangar-server
@@ -133,6 +133,8 @@ jobs:
             dist/hangar-server-*
             dist/install.sh
             dist/docker-compose.yml
+            dist/LICENSE
+            dist/THIRD_PARTY_LICENSES.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -84,7 +84,8 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
-          key: cargo-tools-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-audit-0.22.2-deny-0.20.2
+            ~/.cargo/bin/cargo-about
+          key: cargo-tools-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-audit-0.22.2-deny-0.20.2-about-0.9.3
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
@@ -99,6 +100,14 @@ jobs:
 
       - name: Sources and licenses
         run: cargo deny check bans licenses sources
+
+      # THIRD_PARTY_LICENSES.md (in the image and the release) lists exactly the crates of
+      # Cargo.lock.
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: Third-party licenses
+        run: sh tools/licenses.sh --check
 
   # The image must build (amd64); nothing is published here.
   docker:
