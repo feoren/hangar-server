@@ -75,6 +75,11 @@ pub struct Relay {
     skipped_ticks: std::sync::Mutex<HashMap<String, u32>>,
     /// Test hook: every team load waits this long first (milliseconds, 0 in operation).
     load_delay_ms: AtomicU64,
+    /// Test hook: team loads stop before they start until `resume_team_loads` (see
+    /// `pause_team_loads`); `load_waiting` tells that one has stopped.
+    load_paused: AtomicBool,
+    load_waiting: Notify,
+    load_resumed: Notify,
     per_member: std::sync::Mutex<HashMap<String, usize>>,
     per_ip: std::sync::Mutex<HashMap<String, usize>>,
     next_conn: AtomicU64,
@@ -124,6 +129,9 @@ impl Relay {
             waiting: std::sync::Mutex::new(VecDeque::new()),
             skipped_ticks: std::sync::Mutex::new(HashMap::new()),
             load_delay_ms: AtomicU64::new(0),
+            load_paused: AtomicBool::new(false),
+            load_waiting: Notify::new(),
+            load_resumed: Notify::new(),
             per_member: std::sync::Mutex::new(HashMap::new()),
             per_ip: std::sync::Mutex::new(HashMap::new()),
             next_conn: AtomicU64::new(1),
@@ -145,6 +153,29 @@ impl Relay {
     #[doc(hidden)]
     pub fn delay_team_loads(&self, ms: u64) {
         self.load_delay_ms.store(ms, Ordering::Relaxed);
+    }
+
+    /// Test hook: every following team load stops before it starts, until
+    /// `resume_team_loads`. Unlike a delay this needs no guess about how long the test takes
+    /// to act meanwhile.
+    #[doc(hidden)]
+    pub fn pause_team_loads(&self) {
+        self.load_paused.store(true, Ordering::SeqCst);
+    }
+
+    /// Test hook: returns once a team load has stopped at `pause_team_loads` (one caller per
+    /// stopped load).
+    #[doc(hidden)]
+    pub async fn team_load_paused(&self) {
+        self.load_waiting.notified().await;
+    }
+
+    /// Test hook: ends `pause_team_loads` and lets a stopped load go on.
+    #[doc(hidden)]
+    pub fn resume_team_loads(&self) {
+        self.load_paused.store(false, Ordering::SeqCst);
+        // `notify_one` keeps the signal for a load that is not waiting for it yet.
+        self.load_resumed.notify_one();
     }
 
     pub fn next_conn(&self) -> u64 {
@@ -332,6 +363,10 @@ impl Relay {
                 let delay = self.load_delay_ms.load(Ordering::Relaxed);
                 if delay > 0 {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+                if self.load_paused.load(Ordering::SeqCst) {
+                    self.load_waiting.notify_one();
+                    self.load_resumed.notified().await;
                 }
                 let team =
                     Team::load(&self.db, id, self.policy, self.budget.clone(), now_ms()).await?;

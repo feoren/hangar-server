@@ -1143,7 +1143,7 @@ async fn timer_does_not_wait_for_a_busy_team() {
 async fn team_deleted_while_loading_leaves_no_rows() {
     let s = start_official().await;
     let relay = s.server.state.relay.clone();
-    relay.delay_team_loads(500);
+    relay.pause_team_loads();
     let addr = s.addr;
     let hello = tokio::spawn(async move {
         let mut c = Client::connect(addr).await;
@@ -1155,9 +1155,11 @@ async fn team_deleted_while_loading_leaves_no_rows() {
         )
         .await
     });
-    // The load is waiting in its delay; the team is deleted meanwhile.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    // The load has stopped before its first query; the team is deleted meanwhile, then the
+    // load goes on. No sleep decides the order.
+    relay.team_load_paused().await;
     relay.close_team("gone").await.unwrap();
+    relay.resume_team_loads();
     let answer = hello.await.unwrap();
     assert!(
         matches!(answer.message, ServerMessage::Err(_)),
@@ -1616,4 +1618,90 @@ async fn replay_window_budget_is_returned_when_a_team_is_closed() {
     // The app drops the connection; the relay lets go of the team with it.
     drop(gone);
     settle(Box::new(|bytes| bytes == 0)).await;
+}
+
+/// A cursor's first answer: the kind of frame a `hello` with it gets first.
+async fn first_answer_with_cursor(s: &TestServer, who: &str, cursor: Cursor) -> ServerMessage {
+    let mut c = Client::connect(s.addr).await;
+    let op = c.op();
+    c.send(
+        &op,
+        Some("w"),
+        ClientMessage::Hello(Hello {
+            ticket: Ticket::new(ticket(who, "w", Role::Member)).unwrap(),
+            device: device(&format!("{who}-device")),
+            proto: ProtoRange::CURRENT,
+            last_seq: Some(cursor),
+        }),
+    )
+    .await;
+    c.recv().await.expect("reply to hello").message
+}
+
+/// While the replay windows of all teams together are above `MAX_WINDOW_BYTES_TOTAL`, a team
+/// that writes keeps only `SMALL_WINDOW_BYTES`: its older events leave the window, and a cursor
+/// behind them gets a snapshot instead of the replay it got before.
+#[tokio::test]
+async fn replay_window_is_cut_short_while_the_shared_budget_is_full() {
+    use hangar_server::relay::team::{MAX_WINDOW_BYTES_TOTAL, SMALL_WINDOW_BYTES};
+
+    let s = start_official().await;
+    let relay = s.server.state.relay.clone();
+    let (mut a, welcome) = Client::join(s.addr, "w", "alice", Role::Owner).await;
+    let early = Cursor {
+        stream: welcome.stream.clone(),
+        seq: welcome.head,
+    };
+    // 20 reservations with a note of 12 KiB each: more than the small window, far less than
+    // a team's own limit.
+    let note = "QUFB".repeat(3_000);
+    for n in 0..20 {
+        assert!(is_ack(
+            &a.request("w", reserve_with_note(h(60 + n), &note)).await
+        ));
+    }
+    let roomy = relay.budget.window_bytes();
+    assert!(roomy > SMALL_WINDOW_BYTES, "window of {roomy} bytes");
+    assert!(
+        matches!(
+            first_answer_with_cursor(&s, "bob", early.clone()).await,
+            ServerMessage::Welcome(_)
+        ),
+        "with room in the budget the early cursor is replayed"
+    );
+
+    // The other teams' windows fill the budget; the next event of this team cuts its window.
+    relay.budget.occupy_window_bytes(MAX_WINDOW_BYTES_TOTAL);
+    assert!(is_ack(&a.request("w", reserve(h(90))).await));
+    let own = relay.budget.window_bytes() - MAX_WINDOW_BYTES_TOTAL;
+    assert!(
+        own <= SMALL_WINDOW_BYTES,
+        "the window still holds {own} bytes"
+    );
+    assert!(own > 0, "the newest events stay");
+    match first_answer_with_cursor(&s, "carol", early).await {
+        ServerMessage::ResyncRequired(r) => assert_eq!(r.reason, ResyncReason::TooOld),
+        other => panic!("the early cursor is behind the window: {other:?}"),
+    }
+}
+
+/// The reading side of a connection ends with its writing side. A client that got its close
+/// frame but neither answers nor closes the socket does not keep its connection slot until
+/// the idle timeout.
+#[tokio::test]
+async fn reader_ends_with_the_writer_for_a_silent_client() {
+    let s = start_official().await;
+    let relay = s.server.state.relay.clone();
+    // Never read from again: the client library answers a close frame only when polled.
+    let (_silent, _) = Client::join(s.addr, "quiet", "alice", Role::Owner).await;
+    assert_eq!(relay.connection_count(), 1);
+    // The team closes the connection: the writer sends the close frame and ends.
+    relay.close_team("quiet").await.unwrap();
+    for _ in 0..60 {
+        if relay.connection_count() == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the connection still holds its slot 3 s after its writer ended");
 }
