@@ -463,5 +463,9 @@ the container again with the new tag; the volume `hangar-data` stays.
 Offering the server as a hosted service to others, or circumventing the seat and license check,
 is not.
 
+Copyright 2026 Feoren. The Hangar Server logo is Feoren's own work. The server contains open
+source crates; their licenses are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), which
+also ships in the image under `/licenses` and with every release.
+
 Please do not report security vulnerabilities publicly; follow [SECURITY.md](SECURITY.md)
 instead.
