@@ -2319,7 +2319,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- hyper 1.12.0 (https://github.com/hyperium/hyper)
+- hyper 1.13.0 (https://github.com/hyperium/hyper)
 
 ```text
 Copyright (c) 2014-2026 Sean McArthur
