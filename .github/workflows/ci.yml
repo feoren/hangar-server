@@ -78,8 +78,10 @@ jobs:
         with:
           toolchain: stable
 
-      # The two tools in their fixed versions; cargo install skips a version already installed.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The three tools in their fixed versions. The cache holds only the binaries, not cargo's
+      # install records, so cargo install would refuse to overwrite them: skip it on a hit.
+      - id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/cargo-audit
@@ -88,6 +90,7 @@ jobs:
           key: cargo-tools-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-audit-0.22.2-deny-0.20.2-about-0.9.3
 
       - name: Install cargo-audit
+        if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install cargo-audit --version 0.22.2 --locked
 
       # Any finding fails the job.
@@ -96,6 +99,7 @@ jobs:
 
       # Crates only from crates.io and only under the licenses listed in deny.toml.
       - name: Install cargo-deny
+        if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install cargo-deny --version 0.20.2 --locked
 
       - name: Sources and licenses
@@ -104,6 +108,7 @@ jobs:
       # THIRD_PARTY_LICENSES.md (in the image and the release) lists exactly the crates of
       # Cargo.lock.
       - name: Install cargo-about
+        if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install cargo-about --version 0.9.3 --locked --features cli
 
       - name: Third-party licenses
