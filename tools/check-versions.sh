@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fails when the default version in docker-compose.yml, install.sh, the README or the bug report
-# template differs from Cargo.toml.
+# Fails when the default version in docker-compose.yml, install.sh, the Unraid template, the README
+# or the bug report template differs from Cargo.toml.
 # Run from the repository root; a missing file is skipped.
 set -eu
 
@@ -25,6 +25,9 @@ if [ -f README.md ]; then
 fi
 if [ -f .github/ISSUE_TEMPLATE/bug_report.yml ]; then
   check bug_report.yml "$(sed -n 's/^ *placeholder: \([0-9][0-9A-Za-z.-]*\)$/\1/p' .github/ISSUE_TEMPLATE/bug_report.yml | head -n 1)"
+fi
+if [ -f unraid/hangar-server.xml ]; then
+  check unraid/hangar-server.xml "$(sed -n 's|.*<Repository>ghcr.io/feoren/hangar-server:\([^<]*\)</Repository>.*|\1|p' unraid/hangar-server.xml | head -n 1)"
 fi
 if [ -f install.sh ]; then
   check install.sh "$(sed -n 's/^DEFAULT_VERSION=\([0-9][^ ]*\)$/\1/p' install.sh | head -n 1)"

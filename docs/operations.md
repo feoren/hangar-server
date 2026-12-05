@@ -1,6 +1,6 @@
 # Operations
 
-Detailed guide for running the server: the three ways to install it, operation, the official
+Detailed guide for running the server: the ways to install it, operation, the official
 service on a Strato V-Server, and the full configuration. The short path is in the
 [README](../README.md).
 
@@ -67,6 +67,22 @@ and ports 80 and 443 must be free; the server listens only inside the Compose ne
 same `.env`. `HANGAR_VERSION` in `.env` pins another image version. To build from this checkout
 instead: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 Swarm (`docker stack deploy`) is not supported.
+
+### Unraid
+
+The template `unraid/hangar-server.xml` runs the image as `99:100` (Unraid's `nobody:users`),
+read-only, without capabilities and with a 512 MiB memory limit, and keeps the data in
+`/mnt/user/appdata/hangar-server`, which must belong to `99:100` before the first start. It
+publishes port 8080 for the reverse proxy and presets `IDENTITY=local` and `TRUST_PROXY=true`;
+mail and SMTP settings are under "Show more settings". The steps are in the
+[README](../README.md#unraid). The template is not listed in Community Applications; users
+place it under `/boot/config/plugins/dockerMan/templates-user/`. Its image tag is a fixed
+version like everywhere else (there is no `latest` tag), so an update means changing the tag
+under Edit. Admin commands: `docker exec hangar-server hangar-server teams`; the image has no
+shell, so Unraid's Console menu does not work.
+
+With `TRUST_PROXY=true`, anyone who reaches port 8080 directly can pick the address the limits
+count; keep the port inside the LAN (or set `TRUST_PROXY=false` when no proxy is in front).
 
 ### Image only (own reverse proxy)
 

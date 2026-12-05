@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<!-- Unraid template (Docker > Add Container). Install steps: README.md, "Unraid".
+     The image version is checked against Cargo.toml by tools/check-versions.sh. -->
+<Container version="2">
+  <Name>hangar-server</Name>
+  <Repository>ghcr.io/feoren/hangar-server:0.8.1</Repository>
+  <Registry>https://github.com/feoren/hangar-server/pkgs/container/hangar-server</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/feoren/hangar/discussions</Support>
+  <Project>https://github.com/feoren/hangar-server</Project>
+  <Overview>Your team's own server for Hangar, the desktop app for running AI coding agents as a team. It connects the Hangar apps of your team: who works on what, reserved tasks, shared notes and decisions. Everything is encrypted on the devices; the server holds no keys. Free for one person, teams need a license. Needs a domain with HTTPS through your reverse proxy (for example Nginx Proxy Manager or SWAG) with WebSockets turned on. Full guide: https://github.com/feoren/hangar-server#unraid</Overview>
+  <Category>Productivity: Network:Web Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/feoren/hangar-server/main/unraid/hangar-server.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/feoren/hangar-server/main/unraid/hangar-server.png</Icon>
+  <ExtraParams>--user 99:100 --read-only --cap-drop=ALL --security-opt no-new-privileges:true --memory=512m</ExtraParams>
+  <PostArgs/>
+  <Requires>Before the first start, run once in the Unraid terminal: mkdir -p /mnt/user/appdata/hangar-server &amp;&amp; chown 99:100 /mnt/user/appdata/hangar-server
+A domain pointing to your reverse proxy, which forwards it to this container with HTTPS and WebSockets.</Requires>
+  <Config Name="Port" Target="8080" Default="8080" Mode="tcp" Description="Port for your reverse proxy. Change the left value if 8080 is already taken on your Unraid server." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/hangar-server" Mode="rw" Description="Database and keys. Must belong to 99:100 (see Requires). Back up this folder." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/hangar-server</Config>
+  <Config Name="Public address" Target="PUBLIC_URL" Default="" Mode="" Description="Your domain with https:// and without a trailing slash, for example https://team.example.org. In Hangar you then enter this address with /api/v1 at the end." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Server secret" Target="SERVER_SECRET" Default="" Mode="" Description="At least 32 random characters. Create one in the Unraid terminal with: openssl rand -hex 32" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Identity" Target="IDENTITY" Default="local" Mode="" Description="local: this server keeps its own accounts and teams. Leave it." Type="Variable" Display="advanced" Required="true" Mask="false">local</Config>
+  <Config Name="Trust proxy" Target="TRUST_PROXY" Default="true|false" Mode="" Description="true behind a reverse proxy that sets X-Forwarded-For itself (Nginx Proxy Manager, SWAG, Traefik and Caddy do). The server then limits connections per client address. Anyone who can reach the port directly could fake that address; keep the port inside your network." Type="Variable" Display="advanced" Required="true" Mask="false">true</Config>
+  <Config Name="Mail" Target="MAIL_TRANSPORT" Default="none|smtp" Mode="" Description="none: the server prints invitation and sign-in links for you to pass on. smtp: it sends them by mail with the SMTP settings below." Type="Variable" Display="advanced" Required="false" Mask="false">none</Config>
+  <Config Name="Mail sender" Target="MAIL_FROM" Default="" Mode="" Description="Only with smtp, for example Hangar &lt;team@example.org&gt;." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SMTP host" Target="SMTP_HOST" Default="" Mode="" Description="Only with smtp." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SMTP port" Target="SMTP_PORT" Default="587" Mode="" Description="Only with smtp: 587 (starttls) or 465 (smtps, then also set SMTP_TLS to smtps)." Type="Variable" Display="advanced" Required="false" Mask="false">587</Config>
+  <Config Name="SMTP encryption" Target="SMTP_TLS" Default="starttls|smtps" Mode="" Description="Only with smtp: starttls for port 587, smtps for port 465." Type="Variable" Display="advanced" Required="false" Mask="false">starttls</Config>
+  <Config Name="SMTP user" Target="SMTP_USERNAME" Default="" Mode="" Description="Only with smtp." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SMTP password" Target="SMTP_PASSWORD" Default="" Mode="" Description="Only with smtp." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+</Container>

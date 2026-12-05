@@ -31,7 +31,8 @@ tools/php/verify_vectors.php  cross-check of the vectors with PHP/libsodium
 docs/                       formats, protocol, wishes for the protocol crate, security, dependencies
 Dockerfile, docker-compose.yml (+ docker-compose.build.yml), .env.example
 install.sh                  install script (Docker and native), tests in tests/install/
-tools/check-versions.sh     default versions in install.sh, docker-compose.yml, README = Cargo.toml
+unraid/                     Unraid template (hangar-server.xml) and its icon
+tools/check-versions.sh     default versions in install.sh, docker-compose.yml, Unraid, README = Cargo.toml
 ```
 
 ### The app's crates (protocol and crypto)
@@ -96,8 +97,8 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 ## Releasing
 
 1. Raise `version` in `Cargo.toml`, `DEFAULT_VERSION` in `install.sh`, `HANGAR_VERSION` in
-   `docker-compose.yml` and the image tag in `README.md` (all checked by
-   `tools/check-versions.sh`), plus the placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml`;
+   `docker-compose.yml` and the image tags in `unraid/hangar-server.xml` and `README.md` (all
+   checked by `tools/check-versions.sh`), plus the placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml`;
    commit, push, wait for CI.
 2. Tag and push: `git tag v0.8.1 && git push github v0.8.1`.
 3. The workflow `Release image` (`.github/workflows/release.yml`) checks that the tag matches
