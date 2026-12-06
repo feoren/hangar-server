@@ -95,6 +95,16 @@ port_owner() {
   fi
 }
 
+# root_dir DIR: an existing DIR must be a real folder that belongs to root and that only root may
+# write to. Otherwise another user could replace .env or docker-compose.yml with a link or a file
+# of their own, and this script, running as root, would write through it or start what they put
+# there.
+root_dir() {
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  [ -n "$(find "$1" -maxdepth 0 -type d -user 0 ! -perm /022 2>/dev/null)" ] \
+    || fail "$1 must be a folder that belongs to root and that only root may write to"
+}
+
 random_secret() {
   secret=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
   [ ${#secret} -eq 64 ] || fail "could not read random bytes from /dev/urandom"
@@ -104,9 +114,10 @@ random_secret() {
 # download URL FILE
 download() {
   if command -v curl > /dev/null 2>&1; then
-    curl -fsSL --retry 3 -o "$2" "$1" || fail "download failed: $1"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 -o "$2" "$1" \
+      || fail "download failed: $1"
   elif command -v wget > /dev/null 2>&1; then
-    wget -q -O "$2" "$1" || fail "download failed: $1"
+    wget -q --https-only --secure-protocol=TLSv1_2 -O "$2" "$1" || fail "download failed: $1"
   else
     fail "curl or wget is needed"
   fi
@@ -120,6 +131,7 @@ write_env() {
     secret=$(sed -n 's/^SERVER_SECRET=//p' "$1" | head -n 1)
   fi
   [ -n "$secret" ] || secret=$(random_secret)
+  rm -f "$1"
   umask 077
   {
     say "# Hangar server settings. Keep this file private."
@@ -280,9 +292,9 @@ caddy_install() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq || return 1
   apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg || return 1
-  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+  curl -1sLf --proto '=https' --proto-redir '=https' https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
     | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg || return 1
-  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+  curl -1sLf --proto '=https' --proto-redir '=https' https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
     > /etc/apt/sources.list.d/caddy-stable.list || return 1
   chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
   apt-get update -qq || return 1
@@ -294,6 +306,10 @@ if [ "${HANGAR_LIB_ONLY:-}" = 1 ]; then
   # shellcheck disable=SC2317 # exit only runs when the script was not sourced
   return 0 2>/dev/null || exit 0
 fi
+
+# Everything below is one { } group: sh reads it to its end before running any of it, so a
+# download cut short in "curl ... | sh" runs nothing of it.
+{
 
 # --- Options ---------------------------------------------------------------------------------
 
@@ -380,6 +396,7 @@ docker_wait() {
 
 docker_update() {
   say "Updating the Hangar server in $DOCKER_DIR to $VERSION"
+  root_dir "$DOCKER_DIR"
   docker_ready
   cd "$DOCKER_DIR"
   docker_compose_file
@@ -409,9 +426,12 @@ docker_install() {
       fail "port $port is used by $owner. The bundled Caddy needs ports 80 and 443; with a web server of your own, use the native way with HANGAR_SKIP_CADDY=1 or the image directly (README)"
     fi
   done
+  root_dir "$DOCKER_DIR"
   mkdir -p "$DOCKER_DIR"
+  root_dir "$DOCKER_DIR"
   cd "$DOCKER_DIR"
   write_env .env docker
+  chmod 600 .env
   docker_compose_file
   docker compose up -d
   say "Waiting for the server ..."
@@ -443,7 +463,8 @@ native_binary() {
     download "$RELEASE_URL/$asset" "$tmp/$asset"
     download "$RELEASE_URL/SHA256SUMS" "$tmp/SHA256SUMS"
   fi
-  grep " \*\{0,1\}$asset\$" "$tmp/SHA256SUMS" > "$tmp/expected" || fail "$asset is not listed in SHA256SUMS"
+  grep " \*\{0,1\}$asset\$" "$tmp/SHA256SUMS" > "$tmp/expected" \
+    || { rm -rf "$tmp"; fail "$asset is not listed in SHA256SUMS"; }
   (cd "$tmp" && sha256sum -c expected > /dev/null 2>&1) || { rm -rf "$tmp"; fail "checksum of $asset does not match; nothing was changed"; }
   install -d -m 755 "$LIB_DIR"
   install -m 755 "$tmp/$asset" "$LIB_DIR/hangar-server-$VERSION"
@@ -617,7 +638,8 @@ matches "$EMAIL" '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$' || fail "not
 HANGAR_TEAM="${HANGAR_TEAM:-}"
 ask HANGAR_TEAM "Name of your first team (Enter = Team):" Team
 TEAM=$(printf '%s' "$HANGAR_TEAM" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-matches "$TEAM" '^[^[:cntrl:]"]+$' || fail "not a team name: $TEAM"
+# Printed below inside double quotes in commands to copy, where $, ` and \ would take effect.
+matches "$TEAM" '^[^[:cntrl:]"$`\\]+$' || fail "not a team name (no quotes, \$, \` or \\): $TEAM"
 
 if [ -z "$MODE" ]; then
   if command -v docker > /dev/null 2>&1; then suggested=docker; else suggested=native; fi
@@ -666,3 +688,5 @@ say "     $ADMIN invite \"$TEAM\" anna@example.org"
 say "   Teams and open invitations: $ADMIN teams"
 say ""
 say "Update: run this script again. Back up the data regularly: $REPO_URL/blob/main/docs/operations.md"
+
+}
