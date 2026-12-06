@@ -105,7 +105,20 @@ port_owner() {
 root_dir() {
   [ -e "$1" ] || [ -L "$1" ] || return 0
   [ -n "$(find "$1" -maxdepth 0 -type d -user 0 ! -perm /022 2>/dev/null)" ] \
-    || fail "$1 must be a folder that belongs to root and that only root may write to"
+    || fail "$1 must be a folder that belongs to root and that only root may write to (now: $(ls -ld "$1" 2>&1))"
+}
+
+# make_root_dir DIR: creates DIR for root alone (mode 755, no ACL). A default ACL on the parent
+# folder ignores the umask and would let other users into a new folder; one that exists already
+# is left as it is and only checked.
+make_root_dir() {
+  root_dir "$1"
+  if [ ! -e "$1" ]; then
+    mkdir -p "$1"
+    chmod 755 "$1"
+    if command -v setfacl > /dev/null 2>&1; then setfacl -b "$1"; fi
+  fi
+  root_dir "$1"
 }
 
 random_secret() {
@@ -136,6 +149,9 @@ write_env() {
   [ -n "$secret" ] || secret=$(random_secret)
   rm -f "$1"
   umask 077
+  # Empty and private before the secret goes in: an inherited ACL would ignore the umask.
+  : > "$1"
+  chmod 600 "$1"
   {
     say "# Hangar server settings. Keep this file private."
     if [ "$2" = docker ]; then
@@ -429,9 +445,7 @@ docker_install() {
       fail "port $port is used by $owner. The bundled Caddy needs ports 80 and 443; with a web server of your own, use the native way with HANGAR_SKIP_CADDY=1 or the image directly (README)"
     fi
   done
-  root_dir "$DOCKER_DIR"
-  mkdir -p "$DOCKER_DIR"
-  root_dir "$DOCKER_DIR"
+  make_root_dir "$DOCKER_DIR"
   cd "$DOCKER_DIR"
   write_env .env docker
   chmod 600 .env
