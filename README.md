@@ -152,7 +152,7 @@ For a server whose reverse proxy already handles HTTPS:
 (umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\nIDENTITY=local\nTRUST_PROXY=true\n' \
   "$(openssl rand -hex 32)" > hangar-server.env)
 docker run -d --name hangar-server --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.8.1
+  -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.8.2
 docker exec hangar-server hangar-server create-team you@example.org Team
 docker exec hangar-server hangar-server login-link you@example.org
 ```
@@ -377,7 +377,7 @@ Your data and settings stay; the database updates itself, and Hangar reconnects 
 | Install script | run the install command again |
 | Docker Compose | set `HANGAR_VERSION=<new version>` in `/opt/hangar-server/.env`, then `docker compose pull && docker compose up -d` |
 | Portainer stack | set `HANGAR_VERSION` as a stack variable, then Update the stack with **Re-pull image and redeploy** on |
-| Unraid | Docker › hangar-server › Edit, change the version at the end of **Repository** (such as `:0.8.1`), Apply |
+| Unraid | Docker › hangar-server › Edit, change the version at the end of **Repository** (such as `:0.8.2`), Apply |
 | Docker image | `docker rm -f hangar-server`, then the same `docker run` with the new version; `hangar-server.env` and the volume `hangar-data` stay |
 
 The versions are listed under [Releases](https://github.com/feoren/hangar-server/releases).

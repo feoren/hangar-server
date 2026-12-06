@@ -3,7 +3,7 @@
      The image version is checked against Cargo.toml by tools/check-versions.sh. -->
 <Container version="2">
   <Name>hangar-server</Name>
-  <Repository>ghcr.io/feoren/hangar-server:0.8.1</Repository>
+  <Repository>ghcr.io/feoren/hangar-server:0.8.2</Repository>
   <Registry>https://github.com/feoren/hangar-server/pkgs/container/hangar-server</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
