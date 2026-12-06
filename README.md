@@ -22,6 +22,8 @@
   <a href="LICENSE"><img alt="License: Elastic 2.0" src="https://img.shields.io/badge/license-Elastic%202.0-blue"></a>
 </p>
 
+<p align="center"><a href="https://hangar.feoren.com/products/server#video">▶ Watch the introduction (77 s)</a></p>
+
 [Hangar](https://github.com/feoren/hangar) is the desktop app for running AI coding agents as a
 team. Hangar Server connects the apps of your team: who is working on what, who has reserved
 which task, which files an agent is changing, shared notes and decisions. Everything is
