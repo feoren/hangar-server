@@ -93,8 +93,7 @@ free. The file brings Caddy along, which gets the HTTPS certificate on its own:
 ```sh
 mkdir -p /opt/hangar-server && cd /opt/hangar-server
 curl -fsSLO https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml
-printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
-chmod 600 .env
+(umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\n' "$(openssl rand -hex 32)" > .env)
 docker compose up -d
 docker compose run --rm server create-team you@example.org Team
 docker compose run --rm server login-link you@example.org
@@ -150,8 +149,8 @@ container (it has no shell); use the terminal as above.
 For a server whose reverse proxy already handles HTTPS:
 
 ```sh
-printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\nIDENTITY=local\nTRUST_PROXY=true\n' \
-  "$(openssl rand -hex 32)" > hangar-server.env && chmod 600 hangar-server.env
+(umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\nIDENTITY=local\nTRUST_PROXY=true\n' \
+  "$(openssl rand -hex 32)" > hangar-server.env)
 docker run -d --name hangar-server --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.8.1
 docker exec hangar-server hangar-server create-team you@example.org Team

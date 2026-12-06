@@ -56,8 +56,7 @@ stack variables in Portainer:
 
 ```sh
 curl -fsSLO https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml
-printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\n' "$(openssl rand -hex 32)" > .env
-chmod 600 .env
+(umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\n' "$(openssl rand -hex 32)" > .env)
 docker compose up -d
 ```
 
