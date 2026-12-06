@@ -4,15 +4,15 @@
 
 <h1 align="center">Hangar Server</h1>
 
-<p align="center"><strong>Your team's own server for Hangar. Easy to install, end-to-end encrypted.</strong></p>
+<p align="center"><strong>Your team's own server for Hangar. Installed in minutes, end-to-end encrypted.</strong></p>
 
 <p align="center">
-  <a href="https://hangar.feoren.com">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="#step-by-step">Step by step</a> ·
+  <a href="#connect-hangar">Connect Hangar</a> ·
+  <a href="#manage-your-server">Manage</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#faq">FAQ</a> ·
-  <a href="#documentation">Documentation</a> ·
-  <a href="https://github.com/feoren/hangar-server/releases/latest">Releases</a>
+  <a href="https://hangar.feoren.com">Website</a>
 </p>
 
 <p align="center">
@@ -23,72 +23,124 @@
 </p>
 
 [Hangar](https://github.com/feoren/hangar) is the desktop app for running AI coding agents as a
-team. This server connects the Hangar apps of your team: who is working on what right now, who
-has reserved which task, which files an agent is changing, plus shared notes and the team's
-decisions. Everything your team shares is encrypted on the device, so the server only stores
-and passes on data it cannot read.
+team. Hangar Server connects the apps of your team: who is working on what, who has reserved
+which task, which files an agent is changing, shared notes and decisions. Everything is
+encrypted on the devices; the server stores and passes on data it cannot read.
 
-- **Install it your way.** One command on a Linux server, Docker Compose, Portainer, Unraid or
-  the plain Docker image. The install script sets up HTTPS, creates your first team and prints
-  your sign-in link.
-- **End-to-end encrypted.** Tasks, notes and decisions are encrypted on each device, file paths
-  reach the server only as hashes. The server holds no keys.
-- **Small.** The smallest rented server with 1 GB of memory is enough, with or without Docker.
-- **Little upkeep.** An update is one command or one click, the database updates itself, and
-  Hangar reconnects on its own.
-- **Free for one person.** Teams need a license for the seats they use.
+- **Five ways to install:** one command on a Linux server, Docker Compose, Portainer, Unraid or
+  the Docker image.
+- **End-to-end encrypted:** the server holds no keys.
+- **Small:** 1 GB of memory is enough; x86_64 and ARM64.
+- **Low maintenance:** updates take one command or one click, the database migrates itself.
+- **Free for one person;** teams need a license.
 
-> **Beta.** Hangar Server is in beta, like the Hangar app: details can still change between
-> versions. Back up your data before an update (see [Running your server](#running-your-server)).
+> [!TIP]
+> **Most teams don't need their own server.** Hangar uses the official service at
+> [hangar.feoren.com](https://hangar.feoren.com) out of the box, with nothing to set up. Run your
+> own server when your team's data should stay on a machine you control.
 
-## Do I need this?
+> [!NOTE]
+> **Beta.** Details can still change between versions. Back up your data before an update.
 
-**Usually not.** Out of the box, Hangar uses the official service at
-[hangar.feoren.com](https://hangar.feoren.com), where there is nothing to set up. Run your own
-server when your team's data should stay on a machine you control.
+## Get started in three steps
 
-| | Official service | Your own server |
-| --- | --- | --- |
-| Setup | none, just sign in | 10 to 30 minutes: install script, Docker Compose, Unraid or Docker image |
-| Where the data lives | hangar.feoren.com | your server |
-| Updates and backups | done for you | by you, one command each |
-| Cost | see [pricing](https://hangar.feoren.com/pricing) | your server; for one person free, teams need a license |
-| Content readable by the operator | no | no |
+1. **[Install the server](#install)** on your machine, the way that fits it.
+2. **[Connect Hangar](#connect-hangar)** to your server and sign in.
+3. **[Invite your team](#invite-your-team).**
 
 ## Install
 
-Pick the line that matches your machine. All ways run the same server; only the setup differs.
+**Before you start**, you need:
 
-| You have | Take | Time |
+- A 64-bit Linux machine: a rented server (VPS), a home server, a NAS or Unraid.
+- A **domain or subdomain** that points to it, such as `team.example.org`. Hangar connects to a
+  team server only via HTTPS, and the certificate needs a domain.
+
+Then pick your way:
+
+| Your machine | Way to install | Time |
 | --- | --- | --- |
-| A rented Linux server (VPS) with Debian or Ubuntu and nothing else on it | [**Install script**](#install-script): one command, sets up HTTPS for you | 5 minutes, or 30 with the [step-by-step guide](#step-by-step) |
-| A machine with Docker or Portainer, ports 80 and 443 free | [**Docker Compose**](#docker-compose-or-portainer): one file, HTTPS included | 10 minutes |
-| An Unraid server | [**Unraid**](#unraid): a template under Docker › Add Container | 15 minutes |
-| A server that already has a reverse proxy with HTTPS (Nginx Proxy Manager, Traefik, Plesk, Synology and the like) | [**Docker image**](#docker-image): one container behind your proxy | 10 minutes |
+| Fresh Linux server (Debian or Ubuntu), nothing else on it | **[Install script](#install-script)** (recommended): one command, HTTPS included | 5 min |
+| Linux with Docker, ports 80 and 443 free | **[Docker Compose](#docker-compose)**: one file, HTTPS included | 10 min |
+| Portainer | **[Portainer](#portainer)**: paste one file as a stack | 10 min |
+| Unraid | **[Unraid](#unraid)**: a template under Docker › Add Container | 15 min |
+| Server that already has a reverse proxy (Nginx Proxy Manager, Traefik, Plesk, Synology, ...) | **[Docker image](#docker-image)**: one container behind your proxy | 10 min |
 
-Not sure? Rent the smallest VPS from any hosting provider and use the install script; the
-[step-by-step guide](#step-by-step) walks you through it without any prior knowledge.
-
-Every way needs a **domain or subdomain** (such as `team.example.org`) that points to your
-machine: outside your own computer, Hangar connects only via HTTPS.
+In all commands below, replace `team.example.org` with your domain and `you@example.org` with
+your e-mail address.
 
 ### Install script
 
-On a fresh Debian or Ubuntu server whose domain already points to it, with ports 80 and 443
-open:
+**You need:** a fresh Debian or Ubuntu server, your domain pointing to it, ports 80 and 443 open.
+
+Run this on the server:
 
 ```sh
 curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
 ```
 
-The script asks for your domain, your e-mail address and a team name, sets up HTTPS (with
-Docker, or as a system service without it), creates your first team and prints your sign-in
-link. Then [connect Hangar](#connect-hangar).
+The script asks for your domain, your e-mail address and a team name. It sets up HTTPS,
+starts the server, creates your team and prints your **sign-in link**.
+**Next:** [connect Hangar](#connect-hangar).
 
-### Docker Compose or Portainer
+<details>
+<summary><strong>New to servers? The complete walkthrough</strong> (about 30 minutes, no prior knowledge)</summary>
+<br>
 
-On any Linux machine with Docker, whose domain points to it and whose ports 80 and 443 are
-free. The file brings Caddy along, which gets the HTTPS certificate on its own:
+**1. Rent a server.** Any hosting provider offers a "VPS" or "cloud server"; the smallest plan
+with 1 GB of memory and Debian or Ubuntu is enough. You get its IP address (such as
+`203.0.113.10`) and a password for the user `root`. If the provider has a firewall in its
+customer area, open ports 22, 80 and 443 there.
+
+**2. Point your domain to it.** At the provider of your domain, open the DNS settings and add:
+
+| Type | Name | Value |
+| --- | --- | --- |
+| `A` | `team` (the first part of your subdomain) | the IP address of your server |
+
+It usually takes effect within minutes. Check it in a terminal on your computer; the answer
+must show your server's IP address:
+
+```sh
+nslookup team.example.org
+```
+
+**3. Sign in to the server.** Open a terminal (PowerShell on Windows, Terminal on macOS) and
+type, with your server's IP address:
+
+```sh
+ssh root@203.0.113.10
+```
+
+Type `yes` when asked whether you trust the server, then the password from your provider. It
+stays invisible while you type; that is normal.
+
+**4. Install.** Paste the command (right click in PowerShell, Cmd+V on macOS) and press Enter:
+
+```sh
+curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
+```
+
+| Question | Answer |
+| --- | --- |
+| Domain | your domain without `https://`, such as `team.example.org` |
+| E-mail address | your own; you sign in with it and become the team admin |
+| Team name | any name, or Enter for `Team` |
+| `docker` or `native` | Enter; the suggestion fits your server |
+
+If it offers to install Docker or Caddy, answer `y`. A few minutes later it prints `Done`, the
+server address for Hangar and your sign-in link. Open your domain in the browser to check: the
+page says **Hangar Server is running**.
+
+If it stops with an error, fix the cause it names and run the same command again; it continues
+where it stopped.
+
+</details>
+
+### Docker Compose
+
+**You need:** Linux with Docker Compose 2.24 or newer, your domain pointing to it, ports 80 and
+443 free. The file brings Caddy along, which gets the HTTPS certificate on its own.
 
 ```sh
 mkdir -p /opt/hangar-server && cd /opt/hangar-server
@@ -99,27 +151,36 @@ docker compose run --rm server create-team you@example.org Team
 docker compose run --rm server login-link you@example.org
 ```
 
-Replace `team.example.org` with your domain and `you@example.org` with your address. The last
-line prints your sign-in link. Then [connect Hangar](#connect-hangar). Docker Compose 2.24 or
-newer is needed.
+The last line prints your **sign-in link**. **Next:** [connect Hangar](#connect-hangar).
 
-**Portainer:** Stacks › Add stack, paste the content of
-[docker-compose.yml](https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml)
-and add two environment variables: `PUBLIC_URL` (your address with `https://`, no slash at the
-end) and `SERVER_SECRET` (64 random characters, for example from `openssl rand -hex 32`). Then
-create your team and sign-in link on the host:
+### Portainer
 
-```sh
-docker exec <stack name>-server-1 hangar-server create-team you@example.org Team
-docker exec <stack name>-server-1 hangar-server login-link you@example.org
-```
+**You need:** Portainer on a Linux host, your domain pointing to it, ports 80 and 443 free.
+
+1. **Stacks › Add stack**, name it `hangar-server` and paste the content of
+   [docker-compose.yml](https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml).
+2. Under **Environment variables** add:
+
+   | Name | Value |
+   | --- | --- |
+   | `PUBLIC_URL` | `https://team.example.org` (no slash at the end) |
+   | `SERVER_SECRET` | 64 random characters, for example from `openssl rand -hex 32` |
+
+3. **Deploy the stack.** Then create your team and your sign-in link in a terminal on the host:
+
+   ```sh
+   docker exec hangar-server-server-1 hangar-server create-team you@example.org Team
+   docker exec hangar-server-server-1 hangar-server login-link you@example.org
+   ```
+
+**Next:** [connect Hangar](#connect-hangar).
 
 ### Unraid
 
-You need a reverse proxy for HTTPS, such as Nginx Proxy Manager or SWAG from the Apps tab, and
-a domain that points to it.
+**You need:** a reverse proxy for HTTPS, such as Nginx Proxy Manager or SWAG from the Apps tab,
+and your domain pointing to it.
 
-1. Open the Unraid terminal (the `>_` icon at the top right) and paste these three lines:
+1. Open the **Unraid terminal** (the `>_` icon at the top right) and paste:
 
    ```sh
    mkdir -p /mnt/user/appdata/hangar-server && chown 99:100 /mnt/user/appdata/hangar-server
@@ -128,12 +189,11 @@ a domain that points to it.
    ```
 
    The last line prints your server secret. Copy it.
-2. Go to **Docker › Add Container** and pick **hangar-server** under **Template**. Fill in
-   **Public address** (such as `https://team.example.org`, no slash at the end) and **Server
-   secret** (the line you copied), then click **Apply**.
+2. Go to **Docker › Add Container**, pick **hangar-server** under **Template**, fill in
+   **Public address** (`https://team.example.org`) and **Server secret**, then click **Apply**.
 3. In your reverse proxy, forward your domain to `http://<your Unraid IP>:8080` with a
-   certificate and WebSockets turned on. In Nginx Proxy Manager: Proxy Hosts › Add, turn on
-   **Websockets Support**, and on the SSL tab request a new certificate with **Force SSL**.
+   certificate and WebSockets on. In Nginx Proxy Manager: **Proxy Hosts › Add**, turn on
+   **Websockets Support**, and on the **SSL** tab request a new certificate with **Force SSL**.
 4. Back in the terminal, create your team and your sign-in link:
 
    ```sh
@@ -141,12 +201,12 @@ a domain that points to it.
    docker exec hangar-server hangar-server login-link you@example.org
    ```
 
-Then [connect Hangar](#connect-hangar). Unraid's own **Console** menu does not work for this
-container (it has no shell); use the terminal as above.
+**Next:** [connect Hangar](#connect-hangar). Unraid's **Console** menu does not work for this
+container (the image has no shell); use the terminal as above.
 
 ### Docker image
 
-For a server whose reverse proxy already handles HTTPS:
+**You need:** Docker and a reverse proxy that already handles HTTPS for your domain.
 
 ```sh
 (umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\nIDENTITY=local\nTRUST_PROXY=true\n' \
@@ -157,110 +217,28 @@ docker exec hangar-server hangar-server create-team you@example.org Team
 docker exec hangar-server hangar-server login-link you@example.org
 ```
 
-Forward your domain to `http://127.0.0.1:8080` and allow WebSocket upgrades with long
-timeouts. The proxy must set `X-Forwarded-For` to the client address itself (nginx:
-`proxy_set_header X-Forwarded-For $remote_addr;`); otherwise clients can bypass the limits per
-address. If the proxy runs in a Docker container itself, leave out `-p ...`, put both
-containers in the same Docker network (`--network <its network>`) and forward to
-`http://hangar-server:8080`. The image is on
-[ghcr.io](https://github.com/feoren/hangar-server/pkgs/container/hangar-server) for x86_64 and
-ARM64. Then [connect Hangar](#connect-hangar).
+Then point your proxy at `http://127.0.0.1:8080`:
 
-## Step by step
+- Allow **WebSocket** upgrades, with long timeouts.
+- Let the proxy set `X-Forwarded-For` to the client address itself (nginx:
+  `proxy_set_header X-Forwarded-For $remote_addr;`). Otherwise clients could bypass the limits
+  per address.
+- Proxy in a Docker container itself? Leave out `-p ...`, put both containers in the same
+  network (`--network <its network>`) and forward to `http://hangar-server:8080`.
 
-The install script for beginners: no programming skills needed. Plan for about half an hour.
-Click a step to open it.
-
-**What you need**
-
-- A small Linux server with Debian or Ubuntu. Rent one from any hosting provider as a "VPS" or
-  "cloud server"; the smallest plan with 1 GB of memory is enough. The provider gives you its
-  IP address (such as `203.0.113.10`) and a password for the user `root`.
-- A domain or subdomain for it, such as `team.example.org`.
-- Your own computer with Windows, macOS or Linux. Nothing else to install.
-
-<details>
-<summary><strong>Step 1: Point your domain to the server</strong></summary>
-<br>
-
-At the provider of your domain, open the DNS settings and add a new record:
-
-| Type | Name | Value |
-| --- | --- | --- |
-| `A` | `team` (the first part of your subdomain) | the IP address of your server |
-
-It usually takes effect within a few minutes. Check it in a terminal on your computer (step 2
-shows how to open one); the last lines must show your server's IP address:
-
-```sh
-nslookup team.example.org
-```
-
-If your server provider has a firewall in its customer area, open ports 22, 80 and 443 there.
-
-</details>
-
-<details>
-<summary><strong>Step 2: Sign in to the server</strong></summary>
-<br>
-
-Open a terminal: PowerShell on Windows, Terminal on macOS. Type this, with your server's IP
-address, and press Enter:
-
-```sh
-ssh root@203.0.113.10
-```
-
-1. Type `yes` when it asks whether you trust the server.
-2. Type the password from your provider. It stays invisible while you type; that is normal.
-
-Everything you type from now on runs on the server. `exit` signs you out.
-
-</details>
-
-<details>
-<summary><strong>Step 3: Install the team server</strong></summary>
-<br>
-
-Paste this command (right click in PowerShell, Cmd+V on macOS) and press Enter:
-
-```sh
-curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
-```
-
-It asks four questions:
-
-| Question | What to answer |
-| --- | --- |
-| Domain | your domain without `https://`, such as `team.example.org` |
-| E-mail address | your own address; you sign in with it and become the team admin |
-| Team name | any name, or just Enter for `Team` |
-| `docker` or `native` | just Enter; the suggestion fits your server |
-
-If it offers to install Docker or Caddy, answer `y`. A few minutes later it prints `Done`, the
-server address for Hangar and your sign-in link. Keep the window open.
-
-To check, open your domain in the browser, such as `https://team.example.org`: the page says
-**Hangar Server is running** and shows the exact address to enter in Hangar.
-
-If it stops with an error, fix the cause it names and run the same command again; it continues
-where it stopped. See also [Troubleshooting](#troubleshooting).
-
-</details>
-
-Then [connect Hangar](#connect-hangar) and [invite your team](#invite-your-team).
+The image is on [ghcr.io](https://github.com/feoren/hangar-server/pkgs/container/hangar-server)
+for x86_64 and ARM64. **Next:** [connect Hangar](#connect-hangar).
 
 ## Connect Hangar
 
 The same for every way of installing:
 
-1. In Hangar, open **Settings › Account** and enter your server address under **Server
-   address**: your domain with `https://` in front and `/api/v1` at the end, such as
-   `https://team.example.org/api/v1`.
+1. In Hangar, open **Settings › Account** and enter as **Server address** your domain with
+   `https://` in front and `/api/v1` at the end: `https://team.example.org/api/v1`.
 2. Click **Apply**, then **Test connection**. Every check should get a green tick; if not,
    Hangar names the cause.
 3. Click **Sign in**. Hangar shows a short code.
-4. Open your sign-in link from the installation in the browser and confirm the same code.
+4. Open your **sign-in link** from the installation in the browser and confirm the same code.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-server-check-light.png">
@@ -269,34 +247,106 @@ The same for every way of installing:
 
 <sub>Test connection checks every part of your server and names the cause when one is missing.</sub>
 
-The sign-in link works once and for one hour. Get a new one on the server with `login-link`
-(see [Server commands](#server-commands)):
-
-```sh
-cd /opt/hangar-server && docker compose run --rm server login-link you@example.org   # install script (docker), Compose
-sudo hangar-server login-link you@example.org                                        # install script, native
-docker exec hangar-server hangar-server login-link you@example.org                   # Unraid, Docker image
-```
+The sign-in link works once and for one hour. A new one: `login-link you@example.org`, see
+[Server commands](#server-commands).
 
 ## Invite your team
 
-On the server, with the person's e-mail address:
+Run on the server, with the person's e-mail address (start of the line as in
+[Server commands](#server-commands)):
 
 ```sh
-cd /opt/hangar-server && docker compose run --rm server invite Team anna@example.org   # install script (docker), Compose
-sudo hangar-server invite Team anna@example.org                                        # install script, native
-docker exec hangar-server hangar-server invite Team anna@example.org                   # Unraid, Docker image
+<server command> invite Team anna@example.org
 ```
 
-- The command prints an invitation link. Send it to the person by e-mail or chat; it works
-  once, for 7 days and only for that address.
-- The person opens the link, then enters the same server address in Hangar and signs in.
-- Add `admin` at the end to give someone admin rights. If your team has a different name, use
-  it instead of `Team`, in double quotes if it contains spaces.
-- `teams` instead of `invite ...` lists all teams and open invitations.
-- Inviting others needs a license, see [Running your server](#running-your-server).
+- It prints an **invitation link**. Send it to the person; it works once, for 7 days and only
+  for that address.
+- The person opens the link, enters the same server address in Hangar and signs in.
+- Add `admin` at the end for admin rights. Another team name goes in place of `Team`, in double
+  quotes if it contains spaces.
+- Inviting others needs a [license](#license).
 
-## What the server sees
+## Manage your server
+
+### Server commands
+
+Teams, invitations, sign-in links and licenses are managed with commands on the server. Start
+each command with the line for your way of installing:
+
+| Installed with | Start each command with |
+| --- | --- |
+| Install script (Docker) or Docker Compose | `cd /opt/hangar-server && docker compose run --rm server` |
+| Install script (native) | `sudo hangar-server` |
+| Portainer | `docker exec hangar-server-server-1 hangar-server` |
+| Unraid or Docker image | `docker exec hangar-server hangar-server` |
+
+| Command | What it does |
+| --- | --- |
+| `teams` | lists all teams and open invitations |
+| `invite Team anna@example.org` | prints an invitation link (add `admin` for admin rights) |
+| `login-link you@example.org` | prints a new sign-in link |
+| `create-team you@example.org "Team name"` | creates another team |
+| `license - < license.txt` | installs a license file (Docker: add `-T` after `run`, or `-i` after `exec`) |
+
+Example for the install script with Docker:
+`cd /opt/hangar-server && docker compose run --rm server teams`.
+
+### License
+
+Without a license, the server runs for **one person** (private use): you alone, with all your
+devices. For a team, buy a Team plan with the seats you need on
+[hangar.feoren.com](https://hangar.feoren.com/pricing), download the license file in your
+account under "Licence for your own server", copy it to the server and install it:
+
+```sh
+scp hangar-license.txt root@203.0.113.10:~/                                              # on your computer
+cd /opt/hangar-server && docker compose run --rm -T server license - < ~/hangar-license.txt   # install script (Docker), Compose
+sudo hangar-server license - < ~/hangar-license.txt                                         # install script (native)
+docker exec -i hangar-server hangar-server license - < ~/hangar-license.txt                 # Unraid, Docker image
+```
+
+If a license runs out, nothing is deleted and nobody loses access; only new people cannot join.
+
+### Updates
+
+Data and settings stay, the database migrates itself, Hangar reconnects on its own. The
+versions are listed under [Releases](https://github.com/feoren/hangar-server/releases).
+
+| Installed with | Update |
+| --- | --- |
+| Install script | run the install command again |
+| Docker Compose | set `HANGAR_VERSION=<version>` in `/opt/hangar-server/.env`, then `docker compose pull && docker compose up -d` |
+| Portainer | set `HANGAR_VERSION` as a stack variable, then update the stack with **Re-pull image and redeploy** |
+| Unraid | **Docker › hangar-server › Edit**, change the version at the end of **Repository** (such as `:0.8.2`), **Apply** |
+| Docker image | `docker rm -f hangar-server`, then the same `docker run` with the new version; settings file and volume stay |
+
+### Backups
+
+Back up the data once a week and keep the copy on another machine
+([how](docs/operations.md)):
+
+| Installed with | Your data |
+| --- | --- |
+| Install script (Docker), Docker Compose, Portainer | Docker volume `hangar-server_team-data` |
+| Install script (native) | `/var/lib/hangar-server` |
+| Unraid | `/mnt/user/appdata/hangar-server` (for example with the Appdata Backup plugin) |
+| Docker image | Docker volume `hangar-data` |
+
+### Settings
+
+All settings are explained in [.env.example](.env.example). They live in
+`/opt/hangar-server/.env` (install script with Docker, Compose), `/etc/hangar-server/.env`
+(native), the stack variables (Portainer), **Edit › Show more settings** (Unraid) or
+`hangar-server.env` (Docker image). Apply a change with `docker compose up -d`,
+`sudo systemctl restart hangar-server`, a redeploy, **Apply**, or by creating the container
+again.
+
+- **Mail** is optional. Without it, the server prints invitation and sign-in links for you to
+  pass on. To send them by mail, set `MAIL_TRANSPORT=smtp` and the `SMTP_*` settings.
+- **Older Hangar apps** keep working. Once everyone has updated, `REQUIRE_DEVICE_PROOF=true`
+  asks older apps to update ([details](docs/operations.md)).
+
+## Privacy: what the server sees
 
 ```mermaid
 flowchart LR
@@ -304,9 +354,6 @@ flowchart LR
   B["Hangar app (Ben)"] -- "HTTPS, encrypted content" --> S
   C["Hangar app (Chris)"] -- "HTTPS, encrypted content" --> S
 ```
-
-Each Hangar app encrypts what your team shares before it leaves the device. The server passes
-it on and stores it, but holds no keys.
 
 | The server sees | The server never sees |
 | --- | --- |
@@ -317,116 +364,18 @@ it on and stores it, but holds no keys.
 | who stored a note or decision, when, and its size | what it says |
 | team names (they appear in invitations) | |
 
-The full list is in [docs/security.md](docs/security.md).
-
-> [!NOTE]
-> The encryption scheme is Hangar's own protocol and has not been externally audited yet.
-> Please read [docs/security.md](docs/security.md) before using it with sensitive data.
-
-## Requirements
-
-| | Minimum |
-| --- | --- |
-| System | Linux, 64-bit (x86_64 or ARM64): a VPS, a home server, Unraid or a NAS with Docker; the install script supports Debian and Ubuntu |
-| Memory | 512 MB free; about 2 MB per connected device plus 64 MB |
-| Network | a domain pointing to the server, HTTPS: ports 80 and 443 open, or your own reverse proxy |
-| Software | nothing for the install script, which installs Docker or runs the server as a system service; otherwise Docker |
-
-## Running your server
-
-### Server commands
-
-Creating teams, invitations, sign-in links and licenses are commands on the server. Start each
-one with the line for your way of installing:
-
-| You installed with | Start each command with |
-| --- | --- |
-| Install script, way `docker`, or Docker Compose | `cd /opt/hangar-server && docker compose run --rm server` |
-| Install script, way `native` | `sudo hangar-server` |
-| Unraid or Docker image | `docker exec hangar-server hangar-server` |
-| Portainer stack | `docker exec <stack name>-server-1 hangar-server` |
-
-Then add the command, for example `teams` (all teams and open invitations),
-`login-link you@example.org`, `invite Team anna@example.org` or
-`create-team you@example.org Team`. For a license from a file, Docker needs `-T`
-(`docker compose run --rm -T server`) or `-i` (`docker exec -i`), see below.
-
-### License
-
-**Teams need a license.** Without a license, the server runs for one person (private use):
-you alone, with all your devices. To work with others, buy a Team plan with the seats you need
-on [hangar.feoren.com](https://hangar.feoren.com/pricing), then:
-
-1. Download the license file in your account under "Licence for your own server".
-2. Copy it to the server, from a terminal on your computer (with your file name and IP address):
-   `scp hangar-license-2026-11-17.txt root@203.0.113.10:~/`
-3. Install it on the server:
-
-   ```sh
-   cd /opt/hangar-server && docker compose run --rm -T server license - < ~/hangar-license-2026-11-17.txt   # docker, Compose
-   sudo hangar-server license - < ~/hangar-license-2026-11-17.txt                                         # native
-   docker exec -i hangar-server hangar-server license - < ~/hangar-license-2026-11-17.txt                 # Unraid, image
-   ```
-
-### Updates
-
-Your data and settings stay; the database updates itself, and Hangar reconnects on its own.
-
-| You installed with | To update |
-| --- | --- |
-| Install script | run the install command again |
-| Docker Compose | set `HANGAR_VERSION=<new version>` in `/opt/hangar-server/.env`, then `docker compose pull && docker compose up -d` |
-| Portainer stack | set `HANGAR_VERSION` as a stack variable, then Update the stack with **Re-pull image and redeploy** on |
-| Unraid | Docker › hangar-server › Edit, change the version at the end of **Repository** (such as `:0.8.2`), Apply |
-| Docker image | `docker rm -f hangar-server`, then the same `docker run` with the new version; `hangar-server.env` and the volume `hangar-data` stay |
-
-The versions are listed under [Releases](https://github.com/feoren/hangar-server/releases).
-
-### Backups
-
-Back up the data regularly, for example once a week, and keep the copy on another machine
-([docs/operations.md](docs/operations.md) shows how):
-
-| You installed with | Data |
-| --- | --- |
-| Install script `docker`, Docker Compose | Docker volume `hangar-server_team-data` |
-| Install script `native` | `/var/lib/hangar-server` |
-| Unraid | `/mnt/user/appdata/hangar-server`, for example with the Appdata Backup plugin |
-| Docker image | Docker volume `hangar-data` |
-
-### Settings
-
-Settings are lines in `/opt/hangar-server/.env` (install script `docker` and Compose),
-`/etc/hangar-server/.env` (`native`), container variables (Unraid: Edit › Show more settings;
-Portainer: stack variables) or `hangar-server.env` (Docker image). All of them are listed in
-[.env.example](.env.example). Apply a change with
-`cd /opt/hangar-server && docker compose up -d`, `sudo systemctl restart hangar-server`, Apply
-in Unraid, or by creating the container again.
-
-- **Mail** is optional. Without it, the server prints invitation and sign-in links for you to
-  pass on. To send them by mail, set `MAIL_TRANSPORT=smtp` and fill in the `SMTP_*` settings.
-- **Older Hangar apps** keep working; there is nothing to do. Current apps also prove at every
-  sign-in that they hold their device's key. Once everyone in your team has updated Hangar,
-  you can set `REQUIRE_DEVICE_PROOF=true`; from then on the server asks older apps to update
-  ([docs/operations.md](docs/operations.md)).
+The encryption scheme is Hangar's own protocol and has not been externally audited yet. Read
+[docs/security.md](docs/security.md) before using it with sensitive data.
 
 ## Troubleshooting
 
 <details>
-<summary><strong>The script says "does not resolve yet"</strong></summary>
+<summary><strong>"does not resolve yet", or no HTTPS certificate</strong></summary>
 <br>
 
-The DNS record from step 1 is missing or not active yet. Check it with
-`nslookup team.example.org`, wait a little and run the install command again.
-
-</details>
-
-<details>
-<summary><strong>No HTTPS certificate, or the address does not load</strong></summary>
-<br>
-
-Usually a firewall at your provider blocks ports 80 and 443, or the DNS record points to a
-different IP address. Open the ports, correct the record and run the install command again.
+The domain does not point to the server yet, or a firewall at your provider blocks ports 80
+and 443. Check with `nslookup team.example.org`, open the ports, wait a little and run the
+install again.
 
 </details>
 
@@ -434,41 +383,8 @@ different IP address. Open the ports, correct the record and run the install com
 <summary><strong>Port 80 or 443 is already in use</strong></summary>
 <br>
 
-A web server already runs on this machine. Use a fresh server, or put Hangar behind your
-existing web server as described under [Docker image](#docker-image).
-
-</details>
-
-<details>
-<summary><strong>Is my server running?</strong></summary>
-<br>
-
-Open `https://team.example.org` in the browser; the page says **Hangar Server is running** and
-shows the address for Hangar. For scripts there is `https://team.example.org/health`, which
-answers `{"status":"ok",...}`. In
-Hangar, **Test connection** under Settings › Account checks every part. The latest log lines:
-
-```sh
-cd /opt/hangar-server && docker compose logs --tail 50 server   # docker, Compose
-sudo journalctl -u hangar-server -n 50                          # native
-docker logs --tail 50 hangar-server                             # Unraid, Docker image
-```
-
-</details>
-
-<details>
-<summary><strong>The container stops right away: "unable to open database file"</strong></summary>
-<br>
-
-The server may not write to its data folder. On Unraid, run this once in the terminal and start
-the container again:
-
-```sh
-chown -R 99:100 /mnt/user/appdata/hangar-server
-```
-
-With your own folder instead of a Docker volume, the folder must belong to the user the
-container runs as (`65532` by default, `99:100` with the Unraid template).
+Another web server runs on this machine. Use the [Docker image](#docker-image) behind it, or a
+fresh server.
 
 </details>
 
@@ -481,19 +397,58 @@ domain (Nginx Proxy Manager: **Websockets Support**) and test again.
 
 </details>
 
+<details>
+<summary><strong>The container stops right away: "unable to open database file"</strong></summary>
+<br>
+
+The server may not write to its data folder. On Unraid, run once in the terminal, then start the
+container again:
+
+```sh
+chown -R 99:100 /mnt/user/appdata/hangar-server
+```
+
+A folder of your own instead of a Docker volume must belong to the user the container runs as
+(`65532`, or `99:100` with the Unraid template).
+
+</details>
+
+<details>
+<summary><strong>Is my server running? Where are the logs?</strong></summary>
+<br>
+
+Open your domain in the browser: the page says **Hangar Server is running**. For monitoring,
+`https://team.example.org/health` answers `{"status":"ok",...}`. The latest log lines:
+
+```sh
+cd /opt/hangar-server && docker compose logs --tail 50 server   # install script (Docker), Compose
+sudo journalctl -u hangar-server -n 50                          # install script (native)
+docker logs --tail 50 hangar-server                             # Unraid, Docker image
+```
+
+</details>
+
 Still stuck? Ask in the [Hangar discussions](https://github.com/feoren/hangar/discussions) and
 include the error message.
 
 ## FAQ
 
 <details>
+<summary><strong>Which way should I choose?</strong></summary>
+<br>
+
+On a fresh rented server, the install script: it does everything, including HTTPS. On a machine
+that already runs Docker, Portainer or Unraid, the matching way above. All ways run the same
+server.
+
+</details>
+
+<details>
 <summary><strong>Do I need Docker?</strong></summary>
 <br>
 
-No. On a server without Docker, the install script suggests `native` and runs the server as a
-system service. With Docker installed, it suggests `docker`. Both work the same for you. Docker
-Compose, Portainer, Unraid and the Docker image are further ways for machines that already
-run Docker, see [Install](#install).
+No. On a server without Docker, the install script runs the server as a system service
+(`native`). With Docker installed, it uses Docker. Both work the same for you.
 
 </details>
 
@@ -501,11 +456,9 @@ run Docker, see [Install](#install).
 <summary><strong>What does it cost?</strong></summary>
 <br>
 
-The server software is free for one person (private use). You pay your hosting provider for
-the server (the smallest plan is enough) and, as soon as others should join, a Team plan with
-seats on [hangar.feoren.com](https://hangar.feoren.com/pricing). If a license runs out, nothing
-is deleted and nobody loses access: everyone who already joined keeps working, only new people
-cannot join until the license is renewed.
+The software is free for one person. You pay for your server (the smallest plan is enough) and,
+as soon as others join, a Team plan with seats on
+[hangar.feoren.com](https://hangar.feoren.com/pricing).
 
 </details>
 
@@ -513,8 +466,8 @@ cannot join until the license is renewed.
 <summary><strong>Can I run it without a domain?</strong></summary>
 <br>
 
-Not for a team. Outside your own computer, Hangar only connects via `https`, and the
-certificate for that needs a domain. A subdomain of a domain you already own is enough.
+Not for a team: outside your own computer, Hangar connects only via HTTPS, and the certificate
+needs a domain. A subdomain of a domain you already own is enough.
 
 </details>
 
@@ -522,8 +475,8 @@ certificate for that needs a domain. A subdomain of a domain you already own is 
 <summary><strong>Do I need a mail server?</strong></summary>
 <br>
 
-No. The server prints invitation and sign-in links, and you pass them on yourself. You can add
-mail later, see [Running your server](#running-your-server).
+No. The server prints invitation and sign-in links, and you pass them on. You can add mail
+later under [Settings](#settings).
 
 </details>
 
@@ -531,65 +484,55 @@ mail later, see [Running your server](#running-your-server).
 <summary><strong>How do I remove the server?</strong></summary>
 <br>
 
-Back up the data first if you might need it again. This deletes the server and all its data.
+Back up your data first if you might need it again; this deletes the server and all its data.
 
-Install script `docker` or Docker Compose:
+- **Install script (Docker), Docker Compose:**
+  `cd /opt/hangar-server && docker compose down --volumes && cd / && sudo rm -rf /opt/hangar-server`
+- **Portainer:** delete the stack and the volume `hangar-server_team-data`.
+- **Unraid:** **Docker › hangar-server › Remove**, then delete `/mnt/user/appdata/hangar-server`.
+- **Docker image:** `docker rm -f hangar-server && docker volume rm hangar-data`
+- **Install script (native):**
 
-```sh
-cd /opt/hangar-server && docker compose down --volumes
-cd / && sudo rm -rf /opt/hangar-server
-```
+  ```sh
+  sudo systemctl disable --now hangar-server
+  sudo rm -f /etc/systemd/system/hangar-server.service /usr/local/bin/hangar-server
+  sudo rm -rf /usr/local/lib/hangar-server /etc/hangar-server /var/lib/hangar-server
+  sudo userdel hangar-server
+  sudo systemctl daemon-reload
+  sudo rm -f /etc/caddy/hangar-server.caddy
+  sudo sed -i '\|import /etc/caddy/hangar-server.caddy|d' /etc/caddy/Caddyfile
+  sudo systemctl reload caddy
+  ```
 
-Unraid: Docker › hangar-server › Remove, then delete `/mnt/user/appdata/hangar-server`.
-Docker image: `docker rm -f hangar-server && docker volume rm hangar-data`.
-
-
-Install script `native`:
-
-```sh
-sudo systemctl disable --now hangar-server
-sudo rm -f /etc/systemd/system/hangar-server.service /usr/local/bin/hangar-server
-sudo rm -rf /usr/local/lib/hangar-server /etc/hangar-server /var/lib/hangar-server
-sudo userdel hangar-server
-sudo systemctl daemon-reload
-sudo rm -f /etc/caddy/hangar-server.caddy
-sudo sed -i '\|import /etc/caddy/hangar-server.caddy|d' /etc/caddy/Caddyfile
-sudo systemctl reload caddy
-```
-
-Caddy itself stays installed; remove it with `sudo apt remove caddy` if nothing else uses it.
+  Caddy stays installed; `sudo apt remove caddy` removes it if nothing else uses it.
 
 </details>
 
 ## Documentation
 
-| Topic | File |
+| Topic | Where |
 | --- | --- |
-| Operations in detail: configuration, backups, restarts, official service | [docs/operations.md](docs/operations.md) |
-| All settings with explanations | [.env.example](.env.example) |
+| Operations in detail: configuration, backups, restarts | [docs/operations.md](docs/operations.md) |
+| All settings | [.env.example](.env.example) |
 | Security and threat model | [docs/security.md](docs/security.md) |
-| All HTTP routes | [docs/http-api.md](docs/http-api.md) |
-| Account API for the app | [docs/account-api.md](docs/account-api.md) |
+| HTTP routes and account API | [docs/http-api.md](docs/http-api.md), [docs/account-api.md](docs/account-api.md) |
 | Protocol of the live channel | [docs/protocol.md](docs/protocol.md) |
-| Code, building, tests, crates from the app | [docs/development.md](docs/development.md) |
+| Building, testing, contributing | [docs/development.md](docs/development.md) |
 
-## Getting help and contributing
+## Help
 
-- **Questions and problems:** [Hangar discussions](https://github.com/feoren/hangar/discussions)
-- **Bugs in the server:** [open an issue](https://github.com/feoren/hangar-server/issues/new/choose)
+- **Questions:** [Hangar discussions](https://github.com/feoren/hangar/discussions)
+- **Bugs:** [open an issue](https://github.com/feoren/hangar-server/issues/new/choose)
 - **What changed:** [release notes](https://github.com/feoren/hangar-server/releases)
 - **Teams and seats:** [contact](https://hangar.feoren.com/contact?topic=teams)
-- **Building and testing the code:** [docs/development.md](docs/development.md)
+- **Security vulnerabilities:** never publicly, see [SECURITY.md](SECURITY.md)
 
-## License and security
+## License
 
 [Elastic License 2.0](LICENSE): using, modifying and self-hosting for your own team are allowed.
 Offering the server as a hosted service to others, or circumventing the seat and license check,
 is not.
 
-Copyright 2026 Feoren. The Hangar Server logo is Feoren's own work. The server contains open
-source crates; their licenses are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), which
-also ships in the image under `/licenses` and with every release.
-
-Please do not report security vulnerabilities publicly; follow [SECURITY.md](SECURITY.md)
-instead.
+Copyright 2026 Feoren. The Hangar Server logo is Feoren's own work. The licenses of the open
+source crates inside are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), which also ships
+in the image under `/licenses` and with every release.
