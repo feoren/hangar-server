@@ -21,6 +21,9 @@
 # native), HANGAR_VERSION, HANGAR_YES=1 (answer yes: install Docker or Caddy when missing),
 # HANGAR_SKIP_CADDY=1 (native: you run your own reverse proxy), HANGAR_DIR (Docker folder).
 set -eu
+# Folders and files of the installation are writable by root only, whatever umask sudo passes
+# on (root_dir below refuses a folder that others may write to).
+umask 022
 
 DEFAULT_VERSION=0.8.2
 REPO_URL=https://github.com/feoren/hangar-server
