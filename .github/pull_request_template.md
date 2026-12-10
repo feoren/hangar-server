@@ -9,3 +9,4 @@
 - [ ] Nothing under `vendor/` was changed by hand.
 - [ ] New mail texts are in all 12 languages.
 - [ ] Changes to formats or the protocol are reflected in `docs/`.
+- [ ] I have agreed to the [CLA](https://github.com/feoren/hangar-server/blob/main/CLA.md) in a comment on this pull request (first contribution only).

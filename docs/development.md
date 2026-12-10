@@ -127,4 +127,5 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 - Passkeys and OIDC; merge queue and further steps of G.
 - Multiple nodes (Postgres, shared rate limiting).
 - arm64 image only described, not built locally.
-- Legal review of the license texts, CLA for contributions, `TRADEMARKS.md` (ADR 0005).
+- Legal review of the license texts, the [CLA](../CLA.md) (draft) and
+  [TRADEMARKS.md](../TRADEMARKS.md) (ADR 0005).

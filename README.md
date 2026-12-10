@@ -519,7 +519,8 @@ Back up your data first if you might need it again; this deletes the server and 
 | Security and threat model | [docs/security.md](docs/security.md) |
 | HTTP routes and account API | [docs/http-api.md](docs/http-api.md), [docs/account-api.md](docs/account-api.md) |
 | Protocol of the live channel | [docs/protocol.md](docs/protocol.md) |
-| Building, testing, contributing | [docs/development.md](docs/development.md) |
+| Building and testing | [docs/development.md](docs/development.md) |
+| Contributing, CLA | [CONTRIBUTING.md](CONTRIBUTING.md), [CLA.md](CLA.md) |
 
 ## Help
 
@@ -535,6 +536,7 @@ Back up your data first if you might need it again; this deletes the server and 
 Offering the server as a hosted service to others, or circumventing the seat and license check,
 is not.
 
-Copyright 2026 Feoren. The Hangar Server logo is Feoren's own work. The licenses of the open
+Copyright 2026 Feoren. The Hangar Server logo is Feoren's own work; the name and the logos are
+not covered by the license, see [TRADEMARKS.md](TRADEMARKS.md). The licenses of the open
 source crates inside are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), which also ships
 in the image under `/licenses` and with every release.
