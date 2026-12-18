@@ -131,6 +131,9 @@ reversed without the key, but they can be compared within the epoch.
   of the same member may wrap, never the target device itself (`e2e::check_wrap`).
 - Outgoing requests: only fetching the revocation list, only to `REVOCATION_URL` (https, without
   redirects or proxy, 10 s, 1 MiB). The bearer token is kept only in the environment.
+- Outgoing TLS (revocation list and SMTP) uses rustls with ring, which has no post-quantum key
+  exchange; rustls marks it deprecated since 0.23.48. The alternative, aws-lc-rs, would bring C
+  dependencies into the static binary. Incoming TLS is terminated by the reverse proxy.
 - Rate limiting per address counts IPv6 per /64 and, four times as generous, per /48
   (`RateLimiter::hit_ip`). Someone with many /48 networks (a /32) can still fill a limiter table
   of 100000 keys; new addresses of that scope are then refused until windows end, known ones

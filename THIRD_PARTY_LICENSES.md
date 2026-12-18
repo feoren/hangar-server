@@ -2635,7 +2635,7 @@ Used by:
 
 - hyper-rustls 0.27.10 (https://github.com/rustls/hyper-rustls)
 - rustls-native-certs 0.8.5 (https://github.com/rustls/rustls-native-certs)
-- rustls 0.23.46 (https://github.com/rustls/rustls)
+- rustls 0.23.49 (https://github.com/rustls/rustls)
 
 ```text
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -2907,7 +2907,7 @@ THE SOFTWARE.
 
 Used by:
 
-- sha2 0.11.1 (https://github.com/RustCrypto/hashes)
+- sha2 0.11.3 (https://github.com/RustCrypto/hashes)
 
 ```text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -4332,7 +4332,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- hyper-util 0.1.21 (https://github.com/hyperium/hyper-util)
+- hyper-util 0.1.22 (https://github.com/hyperium/hyper-util)
 
 ```text
 Copyright (c) 2023-2025 Sean McArthur
