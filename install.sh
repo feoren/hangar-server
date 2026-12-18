@@ -25,7 +25,7 @@ set -eu
 # on (root_dir below refuses a folder that others may write to).
 umask 022
 
-DEFAULT_VERSION=0.8.2
+DEFAULT_VERSION=0.8.3
 REPO_URL=https://github.com/feoren/hangar-server
 
 DOCKER_DIR="${HANGAR_DIR:-/opt/hangar-server}"
