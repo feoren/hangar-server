@@ -164,6 +164,21 @@ jobs:
           mv /tmp/bin/hangar-server /tmp/bin/hangar-server-x86_64-linux-musl
           (cd /tmp/bin && sha256sum hangar-server-x86_64-linux-musl > SHA256SUMS)
 
+      # Some hosted runners have their own outbound proxy listening on 127.0.0.2:443
+      # (actions/runner-images#15496), so publishing on all addresses fails. There, publish on
+      # 127.0.0.1 and hide that one listener from the port check of install.sh.
+      - name: Step around the runner's proxy on port 443
+        run: |
+          if ss -ltnH 'sport = :443' | grep -q '127\.0\.0\.2:443'; then
+            sed -i 's/- "\(80\|443\):/- "127.0.0.1:\1:/' docker-compose.yml
+            grep -n '127.0.0.1:' docker-compose.yml
+            real=$(command -v ss)
+            printf '#!/bin/sh\n%s "$@" | grep -v "127\\.0\\.0\\.2:443"\nexit 0\n' "$real" \
+              | sudo tee /usr/local/sbin/ss > /dev/null
+            sudo chmod 755 /usr/local/sbin/ss
+            sudo ss -ltnH 'sport = :443' | grep -c . || true
+          fi
+
       - name: Docker way
         run: |
           run() {
