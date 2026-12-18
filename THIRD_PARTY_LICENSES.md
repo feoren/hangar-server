@@ -2282,7 +2282,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- lettre 0.11.24 (https://github.com/lettre/lettre)
+- lettre 0.11.26 (https://github.com/lettre/lettre)
 
 ```text
 Copyright (c) 2014-2024 Alexis Mousset <contact@amousset.me>
@@ -4834,7 +4834,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- email-encoding 0.4.3 (https://github.com/lettre/email-encoding)
+- email-encoding 0.4.4 (https://github.com/lettre/email-encoding)
 
 ```text
 MIT License
