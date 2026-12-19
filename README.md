@@ -287,6 +287,7 @@ each command with the line for your way of installing:
 | `login-link you@example.org` | prints a new sign-in link |
 | `create-team you@example.org "Team name"` | creates another team |
 | `license - < license.txt` | installs a license file (Docker: add `-T` after `run`, or `-i` after `exec`) |
+| `backup /backup/2026-12-20` | saves the data into a new folder, see [Backups](#backups) |
 
 Example for the install script with Docker:
 `cd /opt/hangar-server && docker compose run --rm server teams`.
@@ -322,8 +323,16 @@ versions are listed under [Releases](https://github.com/feoren/hangar-server/rel
 
 ### Backups
 
-Back up the data once a week and keep the copy on another machine
-([how](docs/operations.md)):
+Once a week, save the data into a new folder while the server runs, and copy that folder to
+another machine. With the install script (Docker) or Docker Compose:
+
+```sh
+install -d -m 700 -o 65532 /root/hangar-backup
+cd /opt/hangar-server && docker compose run --rm -v /root/hangar-backup:/backup server backup /backup/$(date +%F)
+```
+
+The other ways and how to restore: [docs/operations.md](docs/operations.md#backups). Also keep
+a copy of your settings (`.env`). Where the data itself is:
 
 | Installed with | Your data |
 | --- | --- |

@@ -12,8 +12,10 @@ migrations/                 0001_relay.sql (relay), 0002_identity.sql (self-host
                             through 0017_blobs_team_kind_index.sql (pages of `blob.list`
                             on protocol version 4)
 src/
-  main.rs                   commands: serve, healthcheck, login-link, create-team, invite, teams, license
+  main.rs                   commands: serve, healthcheck, login-link, create-team, invite, teams, license,
+                            backup
   lib.rs                    wiring (also for the tests)
+  backup.rs                 copy of the data directory while the server runs
   config.rs                 environment/.env, validation on startup
   wire.rs                   names from the app's protocol crate (see below)
   signed.rs, ticket.rs, license.rs   signed documents

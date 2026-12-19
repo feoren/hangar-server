@@ -1,9 +1,9 @@
 //! Entry point: `hangar-server [serve|healthcheck|login-link <email>|create-team <email> <name>|
-//! invite <team> <email> [member|admin]|teams|license <file>]`.
+//! invite <team> <email> [member|admin]|teams|license <file>|backup <directory>]`.
 //!
-//! The commands other than `serve` and `healthcheck` are for self-hosting on the host, e.g.
+//! The commands other than `serve`, `healthcheck` and `backup` are for self-hosting on the host, e.g.
 //! `docker compose run --rm server invite Development anna@example.org`. Whatever a script
-//! consumes further (link, team ID) is printed as the last line on stdout.
+//! consumes further (link, team ID, path) is printed as the last line on stdout.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -37,6 +37,9 @@ fn main() -> ExitCode {
     if command.as_str() == "healthcheck" {
         return healthcheck();
     }
+    if command.as_str() == "backup" {
+        return backup(&args[1..]);
+    }
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(error) => {
@@ -64,7 +67,7 @@ fn main() -> ExitCode {
             "teams" => teams(config).await,
             "license" => install_license(config, args.get(1).cloned()).await,
             other => Err(format!(
-                "unknown command {other:?} (serve, healthcheck, login-link, create-team, invite, teams, license)"
+                "unknown command {other:?} (serve, healthcheck, login-link, create-team, invite, teams, license, backup)"
             )),
         }
     });
@@ -222,6 +225,40 @@ async fn install_license(config: Config, path: Option<String>) -> Result<(), Str
     );
     println!("{}", installed.email);
     Ok(())
+}
+
+/// `backup <directory>`: a copy of the database and the ticket key in a new directory. Needs
+/// only `DATA_DIR`, so it also runs in a container that has nothing but the data volume.
+fn backup(args: &[String]) -> ExitCode {
+    let [target] = args else {
+        eprintln!("usage: backup <new directory>");
+        return ExitCode::from(2);
+    };
+    let data_dir = std::env::var("DATA_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "/data".into());
+    let result = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("runtime: {e}"))
+        .and_then(|runtime| {
+            runtime.block_on(hangar_server::backup::run(
+                data_dir.trim().as_ref(),
+                target.as_ref(),
+            ))
+        });
+    match result {
+        Ok(files) => {
+            eprintln!("backup complete: {}", files.join(", "));
+            println!("{target}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("backup failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// For the distroless image (no curl): `GET /health` on our own port.

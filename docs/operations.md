@@ -109,10 +109,9 @@ published port). Admin commands: `docker exec hangar-server hangar-server teams`
 
 - **Data:** `hangar-team.db` (+ `-wal`, `-shm`), when self-hosting also `ticket-signing.key`,
   and with `MAIL_TRANSPORT=log` the `mail/` folder, all in `DATA_DIR` (`/data` in the image).
-- **Backups:** `sqlite3 <DATA_DIR>/hangar-team.db ".backup /backup/team.db"` or a snapshot with
-  the server stopped; back up `ticket-signing.key` as well. Reservations, the log position,
-  undelivered `notify` messages and blocked devices are stored in the database and survive
-  restarts; claims do not (clients resend them after `welcome`).
+- **Backups:** `hangar-server backup <new directory>`, see [Backups](#backups). Reservations, the
+  log position, undelivered `notify` messages and blocked devices are stored in the database and
+  survive restarts; claims do not (clients resend them after `welcome`).
 - **Migrations** run automatically on startup (`sqlx migrate`, embedded). A database migrated by
   an image built from a Windows checkout (CRLF) is accepted: a stored checksum that differs from
   the embedded migration only in line endings is corrected at startup (log: `checksum of an
@@ -128,6 +127,32 @@ published port). Admin commands: `docker exec hangar-server hangar-server teams`
 - **Housekeeping** (hourly): used ticket IDs after expiry, processed revocations after 30 days,
   transcripts after `TRANSCRIPT_RETENTION_DAYS` (in batches of 500, each a short write), and devices in `relay_devices` not seen for
   90 days (the table is only written, every `hello` refreshes it), device keys of removed members.
+
+## Backups
+
+`hangar-server backup <new directory>` copies the database and, when self-hosting,
+`ticket-signing.key` while the server keeps running. The copy is one consistent state, is checked
+before it gets its final name, and is readable for its owner only. Every backup needs a new
+directory; the one above it must exist and be writable for the server's user. Old backups are not
+deleted.
+
+| Installed with | Command |
+| --- | --- |
+| Install script (Docker), Docker Compose | `cd /opt/hangar-server && docker compose run --rm -v /root/hangar-backup:/backup server backup /backup/$(date +%F)` |
+| Install script (native) | `sudo hangar-server backup /var/backups/hangar-server/$(date +%F)` |
+| Portainer, Docker image, Plesk | `docker run --rm -v <volume>:/data -v /root/hangar-backup:/backup ghcr.io/feoren/hangar-server:<version> backup /backup/$(date +%F)` |
+| Unraid | `docker exec hangar-server hangar-server backup /data/backup-$(date +%F)`; it lands in `/mnt/user/appdata/hangar-server` |
+
+Create the target once: `install -d -m 700 -o 65532 /root/hangar-backup` for Docker (the image's
+user), `install -d -m 700 -o hangar-server /var/backups/hangar-server` for the native way.
+`docker volume ls` shows the volume's name. Run the command daily with cron (a `%` in a crontab
+must be written as `\%`) and copy the result to another machine. The settings (`.env`, with
+`SERVER_SECRET` and the mail password) are not part of it; keep a copy of them too.
+
+Restoring: stop the server, move `hangar-team.db`, `hangar-team.db-wal` and `hangar-team.db-shm`
+out of the data directory, copy the files of the backup there, give them to the server's user
+(`65532`, native `hangar-server`, Unraid `99:100`) and start the server. Never keep an old `-wal`
+or `-shm` next to a restored database.
 
 ## Running on a Strato V-Server
 
@@ -221,22 +246,6 @@ directory you cloned into, so the data volume keeps its name. The Compose file n
 published image and carries the Caddy configuration itself: `TEAM_DOMAIN` and `Caddyfile` are no
 longer used, and `PUBLIC_URL` and `SERVER_SECRET` must be in `.env`. Then
 `docker compose up -d --remove-orphans`. Admin commands are now `docker compose run --rm server ...`.
-
-### Backing up the data volume
-
-While running, use SQLite's online backup (consistent even during writes):
-
-```sh
-docker run --rm -v <project>_team-data:/data -v /root/backup:/backup \
-  keinos/sqlite3 sqlite3 /data/hangar-team.db ".backup '/backup/team-$(date +%F).db'"
-```
-
-`docker volume ls` shows the volume name (the prefix is the directory name of the Compose
-project). Run the backup daily via cron and copy it off the server; never copy a lone `-wal`
-file along with it. Restoring: stop the
-container, place the file in the volume as `hangar-team.db` (remove old `-wal`/`-shm`), start.
-[UNVERIFIED: the helper image `keinos/sqlite3` is an example; any image with `sqlite3` 3.27 or
-later will do.]
 
 ### Restart behavior
 
