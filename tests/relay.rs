@@ -1805,3 +1805,35 @@ async fn a_full_team_still_gets_its_snapshot() {
         256
     );
 }
+
+/// `prev` only makes room, or hands over a note, for the hold that really moves: the device's
+/// own from an earlier epoch.
+#[tokio::test]
+async fn prev_does_not_get_around_the_byte_budget() {
+    let s = start_official().await;
+    let long = longest_note();
+    let (mut a, _) = Client::join(s.addr, "t", "alice", Role::Member).await;
+    let (mut b, _) = Client::join(s.addr, "t", "bob", Role::Member).await;
+    let with_prev = |task: KeyedHash, note: Option<Sealed>| {
+        ClientMessage::TaskReserve(TaskReserve {
+            task,
+            epoch: Epoch(0),
+            prev: vec![h(0)],
+            note,
+        })
+    };
+    for n in 0..16 {
+        let r = a.request("t", reserve_with_note(h(n), &long)).await;
+        assert!(is_ack(&r), "{n}: {r:?}");
+    }
+    let r = a
+        .request("t", with_prev(h(16), Some(sealed_note(&long))))
+        .await;
+    assert_eq!(code(&r), Some(ErrorCode::Limit));
+    // Without a note of their own, neither the holder nor someone else gets a copy.
+    assert!(is_ack(&a.request("t", with_prev(h(17), None)).await));
+    assert!(is_ack(&b.request("t", with_prev(h(100), None)).await));
+    let seen = snapshot_reservations(&s, "t", "observer").await;
+    let notes = seen.iter().filter(|(_, _, note)| note.is_some()).count();
+    assert_eq!((seen.len(), notes), (18, 16));
+}

@@ -1929,21 +1929,22 @@ impl Team {
                     .get(&m.task)
                     .and_then(hold_of)
                     .is_some_and(|hold| hold.holder.member != who.member);
+                // The hold the book moves here: the device's own, made under an earlier epoch.
+                // Only its note goes from the old hash, so only it is taken over or counted.
+                let from = m.prev.iter().find(|old| {
+                    self.book
+                        .get(old)
+                        .and_then(hold_of)
+                        .is_some_and(|hold| hold.epoch < self.book.epoch() && hold.holder == who)
+                });
+                let moved = from.and_then(|old| self.notes.get(old));
                 if let (Some(note), false) = (&m.note, taken) {
-                    // The note under an earlier epoch's hash goes when the hold moves.
-                    let own = |task: &KeyedHash| {
-                        let hold = self.book.get(task).and_then(hold_of)?;
-                        (hold.holder.member == who.member).then(|| self.notes.get(task))?
-                    };
-                    let old: std::collections::HashSet<&KeyedHash> =
-                        m.prev.iter().chain([&m.task]).collect();
-                    let freed = old.into_iter().map(|task| sealed_len(own(task))).sum();
+                    let freed = sealed_len(moved) + sealed_len(before.as_ref());
                     if !self.sealed_fits(&who.member, freed, sealed_len(Some(note))) {
                         return Ok((Vec::new(), Some(Err(error(ErrorCode::Limit))), None));
                     }
                 }
-                let moved = m.prev.iter().find_map(|old| self.notes.get(old).cloned());
-                match m.note.clone().or(moved) {
+                match m.note.clone().or_else(|| moved.cloned()) {
                     Some(note) => {
                         self.notes.insert(m.task, note);
                     }
