@@ -1054,6 +1054,15 @@ impl Team {
         if matches!(seen, MemberSeen::Removed | MemberSeen::Stale) {
             return Ok(Err(ErrorCode::Forbidden));
         }
+        // Only once admitted: a refused ticket of a deleted account must not leave its device
+        // behind again.
+        store::bind_device(
+            db,
+            sub.holder.device.as_str(),
+            sub.holder.member.as_str(),
+            now,
+        )
+        .await?;
         self.last_activity = now;
         let holder = sub.holder.clone();
         let role = sub.role;

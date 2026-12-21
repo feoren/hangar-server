@@ -289,12 +289,11 @@ impl Relay {
         Ok(())
     }
 
-    /// Checks `hello`: ticket, team, seat, protocol, single-use `jti`, device binding.
+    /// Checks `hello`: ticket, team, seat, protocol, single-use `jti`.
     pub async fn check_hello(
         &self,
         ticket_text: &str,
         team: &str,
-        device: &str,
         proto: ProtoRange,
     ) -> Result<(TicketClaims, u16), ErrorCode> {
         let offered = self.proto_range();
@@ -324,20 +323,13 @@ impl Relay {
             return Err(ErrorCode::Limit);
         }
         match store::use_jti(&self.db, &claims.jti, claims.exp).await {
-            Ok(true) => {}
+            Ok(true) => Ok((claims, version)),
             Ok(false) => {
                 tracing::warn!("ticket was reused");
-                return Err(ErrorCode::Forbidden);
+                Err(ErrorCode::Forbidden)
             }
             Err(error) => {
                 tracing::error!(%error, "cannot store jti");
-                return Err(ErrorCode::BadRequest);
-            }
-        }
-        match store::bind_device(&self.db, device, &claims.sub, now_ms()).await {
-            Ok(()) => Ok((claims, version)),
-            Err(error) => {
-                tracing::error!(%error, "cannot store device");
                 Err(ErrorCode::BadRequest)
             }
         }

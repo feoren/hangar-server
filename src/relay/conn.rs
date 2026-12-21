@@ -405,12 +405,7 @@ async fn run(
                     continue;
                 }
                 let (claims, proto) = match relay
-                    .check_hello(
-                        hello.ticket.as_str(),
-                        team_id.as_str(),
-                        hello.device.as_str(),
-                        hello.proto,
-                    )
+                    .check_hello(hello.ticket.as_str(), team_id.as_str(), hello.proto)
                     .await
                 {
                     Ok(ok) => {
