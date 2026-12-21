@@ -188,7 +188,10 @@ reversed without the key, but they can be compared within the epoch.
   under the random account ID. The other members' apps remove the person from the membership log
   and rotate the key, as after any removal. Backups keep the account until they are deleted.
   A ticket for one of its own, deleted teams that was fetched but not used yet still opens an
-  empty team of that ID for up to 60 s (as after deleting a team); it holds no data.
+  empty team of that ID for up to 60 s (as after deleting a team); the relay then keeps the
+  account ID and the device of that connection, and no content. An account that is still
+  unproven (see above) sees and deletes only invitations it accepted itself, not others to its
+  address.
 - Ownership of a team cannot be transferred (the signed membership log has no entry for it), so
   an owner deletes a team with other members before the account.
 - Storage has a quota per team (`BLOB_QUOTA_BYTES`), per member within a team of several (half

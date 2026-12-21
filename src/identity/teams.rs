@@ -33,7 +33,7 @@ use super::auth::{
     User, BROWSER_TTL_S,
 };
 use super::pages::{self, csrf_ok, csrf_token, hidden, message, page, same_origin, t};
-use super::{ApiError, ApiResult, Identity};
+use super::{to_the_end, ApiError, ApiResult, Identity};
 use crate::config::Config;
 use crate::db::{begin_write, Db};
 use crate::http::ratelimit::Rule;
@@ -714,19 +714,24 @@ pub async fn delete_team(
 
 /// Deletes a team of `owner` with everything in it and closes its connections.
 pub(crate) async fn delete_owned(identity: &Identity, team: &str, owner: &str) -> ApiResult<()> {
-    let done = sqlx::query("DELETE FROM teams WHERE id = ? AND owner_id = ?")
-        .bind(team)
-        .bind(owner)
-        .execute(&identity.db)
-        .await?;
-    if done.rows_affected() == 0 {
-        return Err(ApiError::NOT_FOUND);
-    }
-    if let Some(relay) = identity.relay() {
-        relay.close_team(team).await?;
-    }
-    tracing::info!("team deleted");
-    Ok(())
+    let (db, relay) = (identity.db.clone(), identity.relay().cloned());
+    let (team, owner) = (team.to_owned(), owner.to_owned());
+    to_the_end(async move {
+        let done = sqlx::query("DELETE FROM teams WHERE id = ? AND owner_id = ?")
+            .bind(&team)
+            .bind(&owner)
+            .execute(&db)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(ApiError::NOT_FOUND);
+        }
+        if let Some(relay) = relay {
+            relay.close_team(&team).await?;
+        }
+        tracing::info!("team deleted");
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -764,13 +769,17 @@ pub async fn set_role(
     if new.rank() < Role::Admin.rank() {
         withdraw_invitations_by(&mut tx, &team, &target).await?;
     }
-    tx.commit().await?;
-    if let Some(relay) = identity.relay() {
-        relay
-            .apply_role(&team, &target, new, crate::util::now_ms())
-            .await?;
-    }
-    Ok(StatusCode::NO_CONTENT)
+    let relay = identity.relay().cloned();
+    to_the_end(async move {
+        tx.commit().await?;
+        if let Some(relay) = relay {
+            relay
+                .apply_role(&team, &target, new, crate::util::now_ms())
+                .await?;
+        }
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
 }
 
 pub async fn remove_member(
@@ -797,12 +806,16 @@ pub async fn remove_member(
         .execute(&mut *tx)
         .await?;
     withdraw_invitations_by(&mut tx, &team, &target).await?;
-    tx.commit().await?;
-    if let Some(relay) = identity.relay() {
-        relay.remove_member(&team, &target).await?;
-    }
-    tracing::info!(leaving, "member removed");
-    Ok(StatusCode::NO_CONTENT)
+    let relay = identity.relay().cloned();
+    to_the_end(async move {
+        tx.commit().await?;
+        if let Some(relay) = relay {
+            relay.remove_member(&team, &target).await?;
+        }
+        tracing::info!(leaving, "member removed");
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]

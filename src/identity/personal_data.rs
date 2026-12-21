@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use super::auth::{browser_user, identity, sign_in_page, User, ACCOUNT_PAGE, DEVICES_PAGE};
 use super::pages::{self, csrf_ok, csrf_token, hidden, message, page, same_origin, t};
-use super::{teams, ApiError, ApiResult, Identity};
+use super::{teams, to_the_end, ApiError, ApiResult, Identity};
 use crate::db::begin_write;
 use crate::http::AppState;
 use crate::mail::i18n::{fill, Strings};
@@ -23,6 +23,13 @@ use crate::util::{is_id, normalize_email, now_s};
 
 // ---------------------------------------------------------------------------------------------
 // Services
+
+/// The address whose invitations belong to the account. `None` while the account is unproven:
+/// whoever opened the link may not be the person behind the address, so only invitations the
+/// account accepted itself are its own.
+fn invited_address(user: &User, unproven: i64) -> Option<&str> {
+    (unproven == 0).then_some(user.email.as_str())
+}
 
 /// Everything the database holds about the account, as one JSON document. Times are Unix
 /// seconds. Left out: hashes of tokens and links, and the sealed content of blobs and log
@@ -72,11 +79,11 @@ pub async fn export(identity: &Identity, user: &User) -> ApiResult<Value> {
     );
     let invitations: Vec<InvitationRow> = sqlx::query_as(
         "SELECT t.name, i.email, i.role, i.created_at, i.expires_at, i.accepted_at, i.revoked_at, \
-         i.email = ?1 OR i.accepted_by IS ?2, i.invited_by IS ?2 \
+         i.email IS ?1 OR i.accepted_by IS ?2, i.invited_by IS ?2 \
          FROM invitations i JOIN teams t ON t.id = i.team_id \
          WHERE i.email = ?1 OR i.accepted_by = ?2 OR i.invited_by = ?2 ORDER BY i.created_at, i.id",
     )
-    .bind(&user.email)
+    .bind(invited_address(user, unproven))
     .bind(&user.id)
     .fetch_all(&mut *tx)
     .await?;
@@ -196,11 +203,15 @@ pub async fn delete_account(identity: &Identity, user: &User) -> ApiResult<Delet
         .bind(&user.id)
         .fetch_all(&mut *tx)
         .await?;
+    let unproven: i64 = sqlx::query_scalar("SELECT unproven FROM users WHERE id = ?")
+        .bind(&user.id)
+        .fetch_one(&mut *tx)
+        .await?;
     for team in &left {
         teams::withdraw_invitations_by(&mut tx, team, &user.id).await?;
     }
     sqlx::query("DELETE FROM invitations WHERE email = ? OR accepted_by = ?")
-        .bind(&user.email)
+        .bind(invited_address(user, unproven))
         .bind(&user.id)
         .execute(&mut *tx)
         .await?;
@@ -212,26 +223,30 @@ pub async fn delete_account(identity: &Identity, user: &User) -> ApiResult<Delet
         .bind(&user.id)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
-    tracing::info!(teams = own.len(), "account deleted");
-    // The account is gone from here on. A failure in one team must not keep the person
-    // connected in the others.
-    if let Some(relay) = identity.relay() {
-        for team in &own {
-            if let Err(error) = relay.close_team(team).await {
-                tracing::error!(%error, "relay data of a deleted team not removed");
+    let (relay, id) = (identity.relay().cloned(), user.id.clone());
+    to_the_end(async move {
+        tx.commit().await?;
+        tracing::info!(teams = own.len(), "account deleted");
+        // The account is gone from here on. A failure in one team must not keep the person
+        // connected in the others.
+        if let Some(relay) = relay {
+            for team in &own {
+                if let Err(error) = relay.close_team(team).await {
+                    tracing::error!(%error, "relay data of a deleted team not removed");
+                }
+            }
+            for team in &left {
+                if let Err(error) = relay.remove_member(team, &id).await {
+                    tracing::error!(%error, "deleted account not removed from a team in the relay");
+                }
+            }
+            if let Err(error) = crate::relay::store::forget_devices(&relay.db, &id).await {
+                tracing::error!(%error, "devices of a deleted account not removed");
             }
         }
-        for team in &left {
-            if let Err(error) = relay.remove_member(team, &user.id).await {
-                tracing::error!(%error, "deleted account not removed from a team in the relay");
-            }
-        }
-        if let Err(error) = crate::relay::store::forget_devices(&relay.db, &user.id).await {
-            tracing::error!(%error, "devices of a deleted account not removed");
-        }
-    }
-    Ok(Deletion::Done)
+        Ok(Deletion::Done)
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------------------------

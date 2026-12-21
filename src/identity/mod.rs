@@ -80,6 +80,23 @@ impl From<sqlx::Error> for ApiError {
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
+/// Runs `work` to its end even when the client disconnects meanwhile, which drops the request's
+/// future: a change to teams or accounts is committed first and applied to the relay after, and
+/// the second half must not be lost.
+pub(crate) async fn to_the_end<T, F>(work: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = ApiResult<T>> + Send + 'static,
+{
+    match tokio::spawn(work).await {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::error!(%error, "a change was not carried out completely");
+            Err(ApiError::INTERNAL)
+        }
+    }
+}
+
 /// The self-hosting ticket signing key is stored as a hex seed in the data directory and
 /// is generated on first start (file mode 0600 on Unix). It never leaves the server.
 fn load_or_create_key(dir: &Path) -> Result<SigningKey, String> {

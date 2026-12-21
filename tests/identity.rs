@@ -2492,3 +2492,102 @@ async fn an_owner_deletes_a_shared_team_before_the_account() {
     );
     user_id(app, &anna).await;
 }
+
+/// The client goes away after the deletion was committed and before the relay has applied it:
+/// the rest still happens.
+#[tokio::test]
+async fn an_account_deletion_is_completed_when_the_client_disconnects() {
+    use tokio::io::AsyncWriteExt;
+    let s = start(local_config()).await;
+    let app = &s.server.router;
+    let (owner, _) = login(&s, "owner@example.org").await;
+    grant_license(app, &owner, "owner@example.org", 4).await;
+    let team = create_team(app, &owner, "Shared").await;
+    let links = invite_links(app, &owner, &team, &["anna@example.org"], "admin").await;
+    let (anna, _) = login(&s, "anna@example.org").await;
+    assert_eq!(accept(app, &anna, &links[0]).await.status, StatusCode::OK);
+    let id = user_id(app, &anna).await;
+    let hoarded = ticket_for(app, &anna, &team).await;
+    let cookie = redeem_operator_link(&s, "anna@example.org").await;
+    let page = call(app, "GET", "/account", &[("cookie", &cookie)], None).await;
+    let csrf = between(&page.body, r#"name="csrf" value=""#, "\"").to_owned();
+    let body = form(&[("csrf", &csrf), ("confirm", "anna@example.org")]).1;
+
+    let relay = &s.server.state.relay;
+    relay.pause_team_loads();
+    let mut tcp = tokio::net::TcpStream::connect(s.addr).await.unwrap();
+    let request = format!(
+        "POST /account/delete HTTP/1.1\r\nHost: localhost:8080\r\nOrigin: {ORIGIN}\r\n\
+         Cookie: {cookie}\r\nContent-Type: application/x-www-form-urlencoded\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    relay.team_load_paused().await;
+    drop(tcp);
+    // Time for the server to notice the closed connection and drop the request.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    relay.resume_team_loads();
+
+    let removed = "SELECT COUNT(*) FROM relay_members WHERE removed_at IS NOT NULL AND member = ?";
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while count(&s, removed, &id).await == 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "member still in the relay"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mut ws = Client::connect(s.addr).await;
+    let answer = ws.hello(&team, hoarded, "anna-pc", None).await;
+    assert!(
+        !matches!(answer.message, ServerMessage::Welcome(_)),
+        "{answer:?}"
+    );
+}
+
+/// An account from an invitation link nobody proved the address for neither sees nor deletes
+/// what other teams sent to that address.
+#[tokio::test]
+async fn an_unproven_account_has_no_say_over_other_invitations_to_its_address() {
+    let s = start(local_config()).await;
+    let app = &s.server.router;
+    let (first, _) = login(&s, "owner@example.org").await;
+    grant_license(app, &first, "owner@example.org", 3).await;
+    let team = create_team(app, &first, "First").await;
+    let link = invite_links(app, &first, &team, &["fresh@example.org"], "member")
+        .await
+        .remove(0);
+    let (second, _) = login(&s, "other@example.org").await;
+    let other = create_team(app, &second, "SecretProject").await;
+    sqlx::query(
+        "INSERT INTO invitations (id, team_id, email, role, token_hash, invited_by, lang, \
+         created_at, expires_at, last_sent_at) \
+         SELECT 'i_x', id, 'fresh@example.org', 'member', 'hx', owner_id, 'en', 1, 9999999999, 1 \
+         FROM teams WHERE id = ?",
+    )
+    .bind(&other)
+    .execute(&s.server.state.relay.db)
+    .await
+    .unwrap();
+
+    let path = format!("/invite/{link}");
+    let joined = call(app, "POST", &path, &[("origin", ORIGIN)], Some(form(&[]))).await;
+    let cookie = joined.cookie.expect("session after joining");
+    let export = call(app, "GET", "/account/export", &[("cookie", &cookie)], None).await;
+    let received = export.json()["invitationsReceived"].clone();
+    assert_eq!(received.as_array().map(Vec::len), Some(1), "{received}");
+    assert_eq!(received[0]["team"], "First");
+
+    let page = call(app, "GET", "/account", &[("cookie", &cookie)], None).await;
+    let csrf = between(&page.body, r#"name="csrf" value=""#, "\"").to_owned();
+    let headers = [("cookie", cookie.as_str()), ("origin", ORIGIN)];
+    let body = form(&[("csrf", &csrf), ("confirm", "fresh@example.org")]);
+    let deleted = call(app, "POST", "/account/delete", &headers, Some(body)).await;
+    assert!(deleted.status.is_success(), "{}", deleted.status);
+    let users = "SELECT COUNT(*) FROM users WHERE email = ?";
+    assert_eq!(count(&s, users, "fresh@example.org").await, 0);
+    let open = "SELECT COUNT(*) FROM invitations WHERE team_id = ?";
+    assert_eq!(count(&s, open, &other).await, 1);
+    assert_eq!(count(&s, open, &team).await, 0);
+}
