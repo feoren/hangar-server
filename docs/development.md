@@ -23,7 +23,8 @@ src/
                             reservations ("first wins"), claims (hash comparison), store (SQLite)
   identity/                 auth (tokens, magic link, device flow), teams (invitations, seats,
                             license, tickets), api (account API /api/v1 like the website),
-                            account (/account/devices), pages (browser pages)
+                            account (/account/devices), personal_data (/account: export,
+                            deletion), pages (browser pages)
   mail/                     sending (SMTP/log/none), templates, texts in 12 languages
   http/                     router, security headers, rate limiting
 tests/                      relay.rs, notes_keys.rs, possession.rs, decisions.rs, identity.rs,
@@ -125,7 +126,7 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 - External crypto audit of the E2E scheme (app, step E).
 - The official license key is built in as the default, but `LICENSE_PUBLIC_KEYS` can still
   replace it, so self-hosters could issue their own licenses.
-- Account deletion, data export, ownership transfer (self-hosting).
+- Ownership transfer (self-hosting): needs a new entry kind in the app's membership log first.
 - Passkeys and OIDC; merge queue and further steps of G.
 - Multiple nodes (Postgres, shared rate limiting).
 - arm64 image only described, not built locally.

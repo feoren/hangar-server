@@ -269,7 +269,7 @@ pub async fn housekeeping(db: &Db) -> Result<(), sqlx::Error> {
 /// Allowed return targets after the magic link (no open redirects).
 fn safe_return(raw: Option<&str>) -> String {
     match raw {
-        Some(path) if path == "/device" || path == DEVICES_PAGE => path.to_owned(),
+        Some(path) if ["/device", DEVICES_PAGE, ACCOUNT_PAGE].contains(&path) => path.to_owned(),
         Some(path)
             if path.strip_prefix("/device?code=").is_some_and(|c| {
                 c.len() == 9 && c.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
@@ -283,6 +283,8 @@ fn safe_return(raw: Option<&str>) -> String {
 
 /// Browser page of the connected devices; the path is hard-coded in the app (`BaseUrl::devices_page`).
 pub const DEVICES_PAGE: &str = "/account/devices";
+/// Browser page of the account: data export, deletion.
+pub const ACCOUNT_PAGE: &str = "/account";
 
 /// Whether the magic link was requested in this browser (its cookie matches the stored hash).
 fn same_browser(bound: Option<&str>, browser: Option<&str>) -> bool {
@@ -1480,6 +1482,8 @@ mod tests {
             safe_return(Some("/device?code=BCDF-GHJK")),
             "/device?code=BCDF-GHJK"
         );
+        assert_eq!(safe_return(Some("/account")), "/account");
+        assert_eq!(safe_return(Some("/account/delete")), "/device");
         assert_eq!(safe_return(Some("https://evil.example")), "/device");
         assert_eq!(safe_return(Some("//evil.example")), "/device");
         assert_eq!(safe_return(Some("/device?code=x&next=//evil")), "/device");

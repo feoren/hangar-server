@@ -95,3 +95,23 @@ email address (magic link, then back to the list). When signed in it lists the a
 (name, platform, connected at, last used, times in UTC), each with a
 "Disconnect" button (POST with a CSRF token and an origin check). Disconnecting ends the device session
 immediately; a redirect then leads back to the list.
+
+## Browser page `/account`
+
+Data export and deletion for the signed-in account (GDPR Art. 15, 17 and 20); the devices page
+links to it. Without a browser session it asks for the email address like the devices page.
+Everything that deletes is a POST with a CSRF token and an origin check, and the person types the
+team name or their address to confirm.
+
+- **Download data** (`GET /account/export`): `hangar-account.json` with account, sessions, teams,
+  invitations received and sent, license, and what the relay stores (connections per team,
+  devices, public device keys, list of encrypted items with kind and size). Times are Unix
+  seconds. Not included: token hashes and the encrypted content itself.
+- **Delete team**: only the owner; deletes the team and its relay data for all members.
+- **Delete account**: deletes the account, its sessions, license, sign-in links, invitations to
+  its address and the teams with nobody else in them, withdraws the open invitations it sent and
+  closes its connections at once. In other teams, encrypted items and signed log entries stay;
+  they carry only the random account ID, which no longer leads to an address.
+- An account that owns a team with **other members** cannot be deleted (409) until that team is
+  deleted. Ownership cannot be transferred: the app's signed membership log has no entry for it,
+  and Hangar stops a team whose owner differs from the log.

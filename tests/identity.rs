@@ -2238,3 +2238,257 @@ async fn magic_email_limit_counts_no_unknown_addresses() {
     let mails = std::fs::read_dir(&dir).unwrap().count();
     assert_eq!(mails, 1, "no mail for the unknown addresses");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Browser page `/account`: data export, deletion of teams and of the account
+
+/// Posts a form of the account page with the session's CSRF token.
+async fn account_post(app: &Router, cookie: &str, path: &str, fields: &[(&str, &str)]) -> Resp {
+    let page = call(app, "GET", "/account/devices", &[("cookie", cookie)], None).await;
+    let csrf = between(&page.body, r#"name="csrf" value=""#, "\"").to_owned();
+    let mut all = vec![("csrf", csrf.as_str())];
+    all.extend_from_slice(fields);
+    call(
+        app,
+        "POST",
+        path,
+        &[
+            ("cookie", cookie),
+            ("origin", ORIGIN),
+            ("accept-language", "en"),
+        ],
+        Some(form(&all)),
+    )
+    .await
+}
+
+async fn count(s: &TestServer, sql: &'static str, value: &str) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(value)
+        .fetch_one(&s.server.state.relay.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn account_export_holds_the_own_data_and_no_secrets() {
+    let s = start(local_config()).await;
+    let app = &s.server.router;
+    let anonymous = call(app, "GET", "/account/export", &[], None).await;
+    assert!(!anonymous.body.contains("exportedAt"), "{}", anonymous.body);
+    assert!(!anonymous.body.contains("csrf"));
+
+    let (owner, _) = login(&s, "owner@example.org").await;
+    grant_license(app, &owner, "owner@example.org", 3).await;
+    let team = create_team(app, &owner, "Exported").await;
+    let links = invite_links(app, &owner, &team, &["anna@example.org"], "member").await;
+    let (anna, _) = login(&s, "anna@example.org").await;
+    assert_eq!(accept(app, &anna, &links[0]).await.status, StatusCode::OK);
+    invite_links(app, &owner, &team, &["third@example.org"], "member").await;
+    let mut ws = Client::connect(s.addr).await;
+    let welcome = ws
+        .hello(&team, ticket_for(app, &anna, &team).await, "anna-pc", None)
+        .await;
+    assert!(matches!(welcome.message, ServerMessage::Welcome(_)));
+
+    let cookie = redeem_operator_link(&s, "anna@example.org").await;
+    let r = call(app, "GET", "/account/export", &[("cookie", &cookie)], None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let data = r.json();
+    assert_eq!(data["account"]["email"], "anna@example.org");
+    assert_eq!(data["teams"][0]["name"], "Exported");
+    assert_eq!(data["teams"][0]["role"], "member");
+    assert_eq!(data["invitationsReceived"][0]["email"], "anna@example.org");
+    assert_eq!(data["invitationsSent"], json!([]));
+    assert_eq!(data["license"], Value::Null);
+    assert_eq!(data["relay"]["devices"][0]["device"], "anna-pc");
+    assert_eq!(data["relay"]["teams"][0]["team"], team.as_str());
+    let seen = data["relay"]["devices"][0]["lastSeenAt"].as_i64().unwrap();
+    assert!((seen - now_s()).abs() < 60, "Unix seconds: {seen}");
+    assert!(data["sessions"].as_array().unwrap().len() >= 2);
+    for foreign in ["owner@example.org", "third@example.org"] {
+        assert!(!r.body.contains(foreign), "{foreign} in {}", r.body);
+    }
+    let secret = cookie.split_once('=').unwrap().1;
+    assert!(!r.body.contains(secret) && !r.body.contains("hash"));
+
+    let cookie = redeem_operator_link(&s, "owner@example.org").await;
+    let data = call(app, "GET", "/account/export", &[("cookie", &cookie)], None)
+        .await
+        .json();
+    assert_eq!(data["invitationsSent"].as_array().unwrap().len(), 2);
+    assert!(data["license"]["document"].is_string());
+}
+
+#[tokio::test]
+async fn deleting_an_account_removes_its_data_and_closes_its_connections() {
+    let s = start(local_config()).await;
+    let app = &s.server.router;
+    let (owner, _) = login(&s, "owner@example.org").await;
+    grant_license(app, &owner, "owner@example.org", 4).await;
+    let team = create_team(app, &owner, "Shared").await;
+    let links = invite_links(app, &owner, &team, &["anna@example.org"], "admin").await;
+    let (anna, _) = login(&s, "anna@example.org").await;
+    assert_eq!(accept(app, &anna, &links[0]).await.status, StatusCode::OK);
+    let id = user_id(app, &anna).await;
+    let own = create_team(app, &anna, "Alone").await;
+    let sent = invite_links(app, &anna, &team, &["friend@example.org"], "member").await;
+
+    let mut ws = Client::connect(s.addr).await;
+    let welcome = ws
+        .hello(&team, ticket_for(app, &anna, &team).await, "anna-pc", None)
+        .await;
+    assert!(matches!(welcome.message, ServerMessage::Welcome(_)));
+    let mut ws_own = Client::connect(s.addr).await;
+    let welcome = ws_own
+        .hello(&own, ticket_for(app, &anna, &own).await, "anna-pc", None)
+        .await;
+    assert!(matches!(welcome.message, ServerMessage::Welcome(_)));
+    let hoarded = ticket_for(app, &anna, &team).await;
+
+    let cookie = redeem_operator_link(&s, "anna@example.org").await;
+    // A foreign origin, a wrong token and a wrong confirmation change nothing.
+    for (origin, csrf) in [("https://evil.example", None), (ORIGIN, Some("wrong"))] {
+        let page = call(app, "GET", "/account", &[("cookie", &cookie)], None).await;
+        let real = between(&page.body, r#"name="csrf" value=""#, "\"").to_owned();
+        let r = call(
+            app,
+            "POST",
+            "/account/delete",
+            &[("cookie", &cookie), ("origin", origin)],
+            Some(form(&[
+                ("csrf", csrf.unwrap_or(&real)),
+                ("confirm", "anna@example.org"),
+            ])),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN);
+    }
+    let r = account_post(app, &cookie, "/account/delete", &[("confirm", "yes")]).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(user_id(app, &anna).await, id);
+
+    let r = account_post(
+        app,
+        &cookie,
+        "/account/delete",
+        &[("confirm", " Anna@example.org ")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("Your account was deleted."), "{}", r.body);
+    assert!(r.cookie.unwrap().ends_with('='), "cookie dropped");
+
+    assert_eq!(ws.close_code().await, Some(4403));
+    assert!(ws_own.close_code().await.is_some());
+    let me = call(
+        app,
+        "GET",
+        "/v1/me",
+        &[("authorization", &bearer(&anna))],
+        None,
+    )
+    .await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+    assert!(matches!(
+        Client::connect(s.addr)
+            .await
+            .hello(&team, hoarded, "anna-pc", None)
+            .await
+            .message,
+        ServerMessage::Err(_)
+    ));
+    for (sql, value) in [
+        ("SELECT COUNT(*) FROM users WHERE id = ?", id.as_str()),
+        ("SELECT COUNT(*) FROM auth_sessions WHERE user_id = ?", &id),
+        ("SELECT COUNT(*) FROM team_members WHERE user_id = ?", &id),
+        ("SELECT COUNT(*) FROM relay_devices WHERE member = ?", &id),
+        ("SELECT COUNT(*) FROM teams WHERE id = ?", &own),
+        ("SELECT COUNT(*) FROM relay_teams WHERE id = ?", &own),
+        (
+            "SELECT COUNT(*) FROM invitations WHERE email = ?",
+            "anna@example.org",
+        ),
+        (
+            "SELECT COUNT(*) FROM magic_links WHERE email = ?",
+            "anna@example.org",
+        ),
+    ] {
+        assert_eq!(count(&s, sql, value).await, 0, "{sql}");
+    }
+    // The invitation it had sent is withdrawn; the team and its owner stay.
+    let (friend, _) = login(&s, "friend@example.org").await;
+    assert_eq!(
+        accept(app, &friend, &sent[0]).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let detail = call(
+        app,
+        "GET",
+        &format!("/v1/teams/{team}"),
+        &[("authorization", &bearer(&owner))],
+        None,
+    )
+    .await
+    .json();
+    assert_eq!(detail["members"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_owner_deletes_a_shared_team_before_the_account() {
+    let s = start(local_config()).await;
+    let app = &s.server.router;
+    let (owner, _) = login(&s, "owner@example.org").await;
+    grant_license(app, &owner, "owner@example.org", 3).await;
+    let team = create_team(app, &owner, "R&D <x>").await;
+    let links = invite_links(app, &owner, &team, &["anna@example.org"], "admin").await;
+    let (anna, _) = login(&s, "anna@example.org").await;
+    assert_eq!(accept(app, &anna, &links[0]).await.status, StatusCode::OK);
+    let cookie = redeem_operator_link(&s, "owner@example.org").await;
+
+    let page = call(
+        app,
+        "GET",
+        "/account",
+        &[("cookie", &cookie), ("accept-language", "en")],
+        None,
+    )
+    .await;
+    assert!(page.body.contains("You own a team with other members."));
+    assert!(!page.body.contains(r#"action="/account/delete""#));
+    assert!(page.body.contains("R&amp;D &lt;x&gt;") && !page.body.contains("<x>"));
+
+    // Also refused without the page.
+    let confirm = ("confirm", "owner@example.org");
+    let r = account_post(app, &cookie, "/account/delete", &[confirm]).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    user_id(app, &owner).await;
+
+    // An admin is not the owner; a wrong name deletes nothing.
+    let anna_cookie = redeem_operator_link(&s, "anna@example.org").await;
+    let name = ("confirm", "R&D <x>");
+    let path = "/account/teams/delete";
+    let r = account_post(app, &anna_cookie, path, &[("team", &team), name]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = account_post(app, &cookie, path, &[("team", &team), ("confirm", "R")]).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) FROM teams WHERE id = ?", &team).await,
+        1
+    );
+
+    let r = account_post(app, &cookie, path, &[("team", &team), name]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let r = account_post(app, &cookie, "/account/delete", &[confirm]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT COUNT(*) FROM users WHERE email = ?",
+            "owner@example.org"
+        )
+        .await,
+        0
+    );
+    user_id(app, &anna).await;
+}

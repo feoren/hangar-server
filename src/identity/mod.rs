@@ -4,13 +4,15 @@
 //!
 //! Layout: `auth.rs` (sessions, tokens, magic link, device flow), `teams.rs` (teams,
 //! invitations, license, tickets), `pages.rs` (browser pages), `api.rs` (the app's account API
-//! under `/api/v1`, same as the website), `account.rs` (browser page `/account/devices`). Handlers
-//! only read the request and call the service functions; the rules live in the service functions.
+//! under `/api/v1`, same as the website), `account.rs` (browser page `/account/devices`),
+//! `personal_data.rs` (browser page `/account`: export, deletion). Handlers only
+//! read the request and call the service functions; the rules live in the service functions.
 
 pub mod account;
 pub mod api;
 pub mod auth;
 pub mod pages;
+pub mod personal_data;
 pub mod teams;
 
 use std::path::Path;
@@ -277,5 +279,9 @@ pub fn routes(_identity: Arc<Identity>) -> Router<AppState> {
             auth::DEVICES_PAGE,
             get(account::devices_page).post(account::devices_revoke),
         )
+        .route(auth::ACCOUNT_PAGE, get(personal_data::account_page))
+        .route("/account/export", get(personal_data::account_export))
+        .route("/account/delete", post(personal_data::account_delete))
+        .route("/account/teams/delete", post(personal_data::team_delete))
         .merge(api::routes())
 }

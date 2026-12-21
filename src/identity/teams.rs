@@ -603,7 +603,7 @@ fn can_manage(actor: Role, target: Role) -> bool {
 
 /// Withdraws the open invitations someone sent to a team, once they may no longer invite
 /// (removed, left or demoted): otherwise a second address invited beforehand could still join.
-async fn withdraw_invitations_by(
+pub(crate) async fn withdraw_invitations_by(
     tx: &mut SqliteConnection,
     team: &str,
     inviter: &str,
@@ -708,16 +708,25 @@ pub async fn delete_team(
     if require_member(identity, &team, &user).await? != Role::Owner {
         return Err(ApiError::FORBIDDEN);
     }
-    sqlx::query("DELETE FROM teams WHERE id = ? AND owner_id = ?")
-        .bind(&team)
-        .bind(&user.id)
+    delete_owned(identity, &team, &user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes a team of `owner` with everything in it and closes its connections.
+pub(crate) async fn delete_owned(identity: &Identity, team: &str, owner: &str) -> ApiResult<()> {
+    let done = sqlx::query("DELETE FROM teams WHERE id = ? AND owner_id = ?")
+        .bind(team)
+        .bind(owner)
         .execute(&identity.db)
         .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NOT_FOUND);
+    }
     if let Some(relay) = identity.relay() {
-        relay.close_team(&team).await?;
+        relay.close_team(team).await?;
     }
     tracing::info!("team deleted");
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

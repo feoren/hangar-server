@@ -16,6 +16,9 @@ The app's account API under **`/api/v1`**, identical to the website (details:
 | `POST /api/v1/relay-ticket` | ticket for `hello` (`project_id`) with `relay_url` |
 | `GET /api/v1/keys` | public ticket key |
 | `GET/POST /account/devices` | browser page: view and disconnect connected devices |
+| `GET /account` | browser page: download the account's data, delete own teams, delete the account |
+| `GET /account/export` | everything stored about the account as a JSON file (browser session) |
+| `POST /account/teams/delete`, `POST /account/delete` | forms of that page (`csrf`, `confirm`, `team`) |
 
 `GET /` is a browser page in every mode: that the server runs, its version and, in
 self-hosting, the address for the app (`ROOT_REDIRECT` sends it elsewhere instead, see

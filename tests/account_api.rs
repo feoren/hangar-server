@@ -1098,6 +1098,8 @@ async fn official_mode_does_not_offer_the_account_api() {
         ("POST", "/api/v1/relay-ticket"),
         ("GET", "/api/v1/keys"),
         ("GET", "/account/devices"),
+        ("GET", "/account"),
+        ("GET", "/account/export"),
     ] {
         let r = call(
             app,

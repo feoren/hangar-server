@@ -181,7 +181,14 @@ reversed without the key, but they can be compared within the epoch.
 - Names and addresses from input lose invisible formatting characters (bidi overrides,
   zero-width characters); an address containing one is refused.
 - Request headers must arrive within 10 s (`HEADER_READ_TIMEOUT`).
-- Account deletion and data export in self-hosting are still missing (GDPR Art. 17 and 20).
+- Account deletion in self-hosting (`/account`) leaves in teams of others what the account
+  stored there: encrypted items, signed log entries and the relay's record of the removal, all
+  under the random account ID. The other members' apps remove the person from the membership log
+  and rotate the key, as after any removal. Backups keep the account until they are deleted.
+  A ticket for one of its own, deleted teams that was fetched but not used yet still opens an
+  empty team of that ID for up to 60 s (as after deleting a team); it holds no data.
+- Ownership of a team cannot be transferred (the signed membership log has no entry for it), so
+  an owner deletes a team with other members before the account.
 - Storage has a quota per team (`BLOB_QUOTA_BYTES`), per member within a team of several (half
   of it, so that one member cannot lock the others out of storing) and per member over all teams
   (twice that),

@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::Form;
 use serde::Deserialize;
 
-use super::auth::{self, browser_user, identity, sign_in_page, DEVICES_PAGE};
+use super::auth::{self, browser_user, identity, sign_in_page, ACCOUNT_PAGE, DEVICES_PAGE};
 use super::pages::{csrf_ok, csrf_token, hidden, message, page, same_origin, t};
 use super::ApiError;
 use crate::http::AppState;
@@ -109,8 +109,9 @@ pub async fn devices_page(
         body.push_str("</ul>");
     }
     body.push_str(&format!(
-        r#"<p class="muted">{}</p>"#,
-        escape(&fill(s.page_signed_in, &[("email", &user.email)]))
+        r#"<p class="muted">{}</p><p><a href="{ACCOUNT_PAGE}">{}</a></p>"#,
+        escape(&fill(s.page_signed_in, &[("email", &user.email)])),
+        escape(s.page_account_title)
     ));
     page(lang, s.page_devices_title, &body, StatusCode::OK)
 }

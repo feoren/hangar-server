@@ -447,6 +447,16 @@ pub async fn bind_device(db: &Db, device: &str, member: &str, now: u64) -> Resul
     Ok(())
 }
 
+/// Forgets the devices of a deleted account (`relay_devices`; the keys per team go with the
+/// removal from the team).
+pub async fn forget_devices(db: &Db, member: &str) -> Result<()> {
+    sqlx::query("DELETE FROM relay_devices WHERE member = ?")
+        .bind(member)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Result of `device.keys`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeysStored {

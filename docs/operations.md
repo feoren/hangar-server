@@ -289,7 +289,10 @@ All keys with explanations are in [.env.example](../.env.example). The most impo
    `wss://<host>/v1/live`. The `/device` page asks for the email address. With `SIGNUP=invite`
    and no mail: run `docker compose run --rm server login-link admin@example.org` on the host
    and open the link. Connected devices are listed at `<PUBLIC_URL>/account/devices` (Hangar
-   links to the page) and can be disconnected there.
+   links to the page) and can be disconnected there. At `<PUBLIC_URL>/account` everyone downloads
+   their data and deletes their account ([account-api.md](account-api.md)); without mail, give
+   them a `login-link` first. Backups keep a deleted account until you delete them; after
+   restoring an older backup, delete the account again.
 
    > **TLS is mandatory outside your own machine.** Hangar accepts `http`/`ws` only for
    > `127.0.0.1`, `localhost` and `[::1]`. On a LAN or the internet, the server needs a
