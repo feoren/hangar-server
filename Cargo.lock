@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "hangar-server"
-version = "0.8.3"
+version = "0.9.0"
 dependencies = [
  "axum",
  "base64 0.23.1",

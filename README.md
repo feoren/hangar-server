@@ -212,7 +212,7 @@ container (the image has no shell); use the terminal as above.
 (umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\nIDENTITY=local\nTRUST_PROXY=true\n' \
   "$(openssl rand -hex 32)" > hangar-server.env)
 docker run -d --name hangar-server --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.8.3
+  -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.9.0
 docker exec hangar-server hangar-server create-team you@example.org Team
 docker exec hangar-server hangar-server login-link you@example.org
 ```
@@ -292,6 +292,9 @@ each command with the line for your way of installing:
 Example for the install script with Docker:
 `cd /opt/hangar-server && docker compose run --rm server teams`.
 
+Everyone can download their data, delete their own teams or delete their account in the browser
+at `https://<your address>/account`.
+
 ### License
 
 Without a license, the server runs for **one person** (private use): you alone, with all your
@@ -318,7 +321,7 @@ versions are listed under [Releases](https://github.com/feoren/hangar-server/rel
 | Install script | run the install command again |
 | Docker Compose | set `HANGAR_VERSION=<version>` in `/opt/hangar-server/.env`, then `docker compose pull && docker compose up -d` |
 | Portainer | set `HANGAR_VERSION` as a stack variable, then update the stack with **Re-pull image and redeploy** |
-| Unraid | **Docker › hangar-server › Edit**, change the version at the end of **Repository** (such as `:0.8.3`), **Apply** |
+| Unraid | **Docker › hangar-server › Edit**, change the version at the end of **Repository** (such as `:0.9.0`), **Apply** |
 | Docker image | `docker rm -f hangar-server`, then the same `docker run` with the new version; settings file and volume stay |
 
 ### Backups
