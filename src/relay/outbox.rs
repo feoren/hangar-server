@@ -20,7 +20,9 @@ pub const QUEUE_FRAMES: usize = 512;
 pub const QUEUE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Queued catch-up bytes per connection before it counts as too slow: four teams with a full
-/// replay window (4 MiB each).
+/// replay window (4 MiB each). A single catch-up is never refused for its size: the client could
+/// not get past it, however often it came back. The team bounds it (`REPLAY_WINDOW_BYTES`,
+/// `MAX_SEALED_BYTES_PER_TEAM`).
 pub const BATCH_BYTES: usize = 16 * 1024 * 1024;
 
 /// Bytes counted against `QUEUE_BYTES`. The catch-up of a `hello` (`Batch`) counts against
@@ -92,7 +94,7 @@ impl Outbox {
         let before = self.queued.fetch_add(len, Ordering::AcqRel);
         let before_batch = self.batched.fetch_add(batch, Ordering::AcqRel);
         if before + len > self.max_bytes
-            || before_batch + batch > BATCH_BYTES
+            || (before_batch > 0 && before_batch + batch > BATCH_BYTES)
             || self.tx.try_send(out).is_err()
         {
             self.queued.fetch_sub(len, Ordering::AcqRel);
@@ -179,6 +181,18 @@ mod tests {
         // Reading the first one frees its bytes.
         assert!(matches!(inbox.recv().await, Some(Outgoing::Batch(_))));
         assert!(out.try_send(batch()));
+    }
+
+    #[tokio::test]
+    async fn a_single_catch_up_always_goes_out() {
+        let kick = Arc::new(Notify::new());
+        let (out, mut inbox) = outbox(kick.clone());
+        let batch = |mib| Outgoing::Batch(vec![Utf8Bytes::from("x".repeat(1024 * 1024)); mib]);
+        assert!(out.try_send(batch(20)));
+        assert!(kick.notified().now_or_never().is_none());
+        assert!(!out.try_send(batch(1)), "a second one waits for the first");
+        assert!(inbox.recv().await.is_some());
+        assert!(out.try_send(batch(1)));
     }
 
     #[tokio::test]

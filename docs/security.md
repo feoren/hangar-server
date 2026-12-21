@@ -152,9 +152,11 @@ reversed without the key, but they can be compared within the epoch.
 - A connection whose device the log does not list gets no snapshot at its `hello` (no holds,
   sealed notes or presence); the relay sends it once an entry admits the device, on the same
   connection. What it still receives is the logged event stream after its `hello` (see above).
-- The snapshot has no size limit of its own: reservation notes of up to 16 KiB each, in a team
-  that uses 32 holds per member to the full with about 16 members, can exceed the 16 MiB a
-  connection's queue takes; connections that need a snapshot are then closed.
+- The sealed texts in a snapshot (notes of reservations and release requests, statuses) are
+  limited to 256 KiB per member and 4 MiB per team, so one member cannot swell the snapshot for
+  everyone. At least 16 members acting together can use up the team's share; others then
+  reserve without a note only, until those notes go. A connection that joins several such teams
+  at once and reads slowly can still exceed the 16 MiB of its queue and is closed.
 - `device.keys` of a device the log does not list yet keeps its first keys as well: other keys
   under the same device ID are `conflict`, the same keys again are fine (the app sends them at
   every `hello`). A second connection of the member's account can therefore not swap its own

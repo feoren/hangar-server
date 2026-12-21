@@ -71,6 +71,15 @@ pub const CLAIM_TEAMS_PER_MEMBER: usize = 4;
 pub const MAX_WINDOW_BYTES_TOTAL: usize = 32 * 1024 * 1024;
 pub const SMALL_WINDOW_BYTES: usize = 128 * 1024;
 
+/// Bytes of the sealed texts a team keeps for its snapshot: notes of holds and release requests
+/// and presence statuses. Everything else in a snapshot is a few hundred bytes per entry; these
+/// may be 16 KiB each, so without a limit a team's snapshot would outgrow what a connection's
+/// queue takes (`outbox::BATCH_BYTES`).
+pub const MAX_SEALED_BYTES_PER_TEAM: usize = 4 * 1024 * 1024;
+/// The part of it one member may use: 32 holds with notes of 8 KiB each. The app's notes (a
+/// title, a repository and an area) stay far below.
+pub const MAX_SEALED_BYTES_PER_MEMBER: usize = 256 * 1024;
+
 /// Memory shared by all loaded teams: claim bytes per team and member, and the bytes of all
 /// replay windows. A team keeps its own entries current and removes them when it is dropped
 /// (unloaded or deleted).
@@ -309,6 +318,11 @@ pub struct Attention {
 }
 
 type Reply = Result<Ack, ErrorBody>;
+
+/// Bytes of a sealed text (0 without one).
+fn sealed_len(sealed: Option<&Sealed>) -> usize {
+    sealed.map_or(0, |s| s.data.as_str().len())
+}
 
 /// Notes the relay keeps next to the book and stores with it.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -723,6 +737,40 @@ impl Team {
 
     fn book_messages(&self, events: Vec<BookEvent>) -> Vec<ServerMessage> {
         events.into_iter().map(|e| self.book_message(e)).collect()
+    }
+
+    /// Whether `member` may store a sealed text of `added` bytes in place of one of `freed`
+    /// bytes. Replacing a text by one that is not larger always works, also in a team that was
+    /// over the limits before they existed.
+    fn sealed_fits(&self, member: &MemberId, freed: usize, added: usize) -> bool {
+        if added <= freed {
+            return true;
+        }
+        let holds = self.notes.iter().filter_map(|(task, note)| {
+            let hold = hold_of(self.book.get(task)?)?;
+            Some((&hold.holder.member, sealed_len(Some(note))))
+        });
+        let requests = self.request_notes.iter().filter_map(|(task, note)| {
+            match self.book.get(task)?.state() {
+                ReservationState::ReleaseRequested { request, .. } => {
+                    Some((&request.requester.member, sealed_len(Some(note))))
+                }
+                _ => None,
+            }
+        });
+        let statuses = self
+            .presence
+            .values()
+            .map(|p| (&p.holder.member, sealed_len(p.status.as_ref())));
+        let (mut own, mut all) = (0usize, 0usize);
+        for (by, len) in holds.chain(requests).chain(statuses) {
+            all += len;
+            if by == member {
+                own += len;
+            }
+        }
+        own.saturating_sub(freed) + added <= MAX_SEALED_BYTES_PER_MEMBER
+            && all.saturating_sub(freed) + added <= MAX_SEALED_BYTES_PER_TEAM
     }
 
     /// Keeps notes only for tasks that are still held or requested.
@@ -1848,10 +1896,18 @@ impl Team {
                 (Vec::new(), Some(Err(error(ErrorCode::BadRequest))), None)
             }
             ClientMessage::PresenceSet(m) => {
+                // Over the limit only the text is left out: whether someone is active matters
+                // more than what the status says.
+                let before = self.presence.get(&who).and_then(|p| p.status.as_ref());
+                let fits = self.sealed_fits(
+                    &who.member,
+                    sealed_len(before),
+                    sealed_len(m.status.as_ref()),
+                );
                 let update = PresenceUpdate {
                     holder: who.clone(),
                     state: m.state,
-                    status: m.status,
+                    status: m.status.filter(|_| fits),
                     at,
                 };
                 self.presence.insert(who.clone(), update.clone());
@@ -1867,6 +1923,25 @@ impl Team {
             }
             ClientMessage::TaskReserve(m) => {
                 let before = self.notes.get(&m.task).cloned();
+                // A task someone else holds stays a `conflict`, which names the holder.
+                let taken = self
+                    .book
+                    .get(&m.task)
+                    .and_then(hold_of)
+                    .is_some_and(|hold| hold.holder.member != who.member);
+                if let (Some(note), false) = (&m.note, taken) {
+                    // The note under an earlier epoch's hash goes when the hold moves.
+                    let own = |task: &KeyedHash| {
+                        let hold = self.book.get(task).and_then(hold_of)?;
+                        (hold.holder.member == who.member).then(|| self.notes.get(task))?
+                    };
+                    let old: std::collections::HashSet<&KeyedHash> =
+                        m.prev.iter().chain([&m.task]).collect();
+                    let freed = old.into_iter().map(|task| sealed_len(own(task))).sum();
+                    if !self.sealed_fits(&who.member, freed, sealed_len(Some(note))) {
+                        return Ok((Vec::new(), Some(Err(error(ErrorCode::Limit))), None));
+                    }
+                }
                 let moved = m.prev.iter().find_map(|old| self.notes.get(old).cloned());
                 match m.note.clone().or(moved) {
                     Some(note) => {
@@ -1898,6 +1973,9 @@ impl Team {
             }
             ClientMessage::TaskReleaseRequest(m) => {
                 let before = self.request_notes.get(&m.task).cloned();
+                if !self.sealed_fits(&who.member, 0, sealed_len(m.note.as_ref())) {
+                    return Ok((Vec::new(), Some(Err(error(ErrorCode::Limit))), None));
+                }
                 if let Some(note) = m.note.clone() {
                     self.request_notes.insert(m.task, note);
                 }

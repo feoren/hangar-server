@@ -92,6 +92,11 @@ devices). One connection can sign in to several teams, but belongs to exactly on
 - **Snapshot**: `resync_required`, then `member.joined`, `task.reserved` per hold (plus
   `reservation.expiring` and `task.release_requested` where they apply), `presence.update`, and finally
   `welcome`.
+- **Size of a snapshot:** the relay keeps at most 256 KiB of sealed texts per member and 4 MiB
+  per team (notes of holds and release requests, presence statuses; characters of the base64url
+  text). Beyond it `task.reserve` and `task.release_request` with a note are `err limit`
+  (without a note they still work, and so does replacing a note by one that is not longer);
+  `presence.set` is accepted, but the status is left out for everyone.
 - **Unlisted device:** in a team with a log, a `hello` from a device the log does not list gets
   `resync_required` and `welcome` without the state in between. Once an entry lists the device,
   the relay sends `resync_required`, the snapshot and a second `welcome` on the same connection,

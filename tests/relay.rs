@@ -1705,3 +1705,103 @@ async fn reader_ends_with_the_writer_for_a_silent_client() {
     }
     panic!("the connection still holds its slot 3 s after its writer ended");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Size of the snapshot: sealed texts per member and per team
+
+/// The longest note the protocol allows; 16 of them are a member's whole share.
+fn longest_note() -> String {
+    "A".repeat(16 * 1024)
+}
+
+#[tokio::test]
+async fn sealed_texts_have_a_byte_budget_per_member() {
+    let s = start_official().await;
+    let long = longest_note();
+    let (mut a, _) = Client::join(s.addr, "t", "alice", Role::Member).await;
+    let (mut b, _) = Client::join(s.addr, "t", "bob", Role::Member).await;
+    assert!(is_ack(&b.request("t", reserve(h(200))).await));
+    for n in 0..16 {
+        let r = a.request("t", reserve_with_note(h(n), &long)).await;
+        assert!(is_ack(&r), "{n}: {r:?}");
+    }
+    let r = a.request("t", reserve_with_note(h(16), &long)).await;
+    assert_eq!(code(&r), Some(ErrorCode::Limit));
+    // Not reserved by the refused request; without a note it works.
+    assert!(is_ack(&b.request("t", reserve(h(16))).await));
+    assert!(is_ack(&a.request("t", reserve(h(17))).await));
+    // The same length again is no growth, and a taken task still names its holder.
+    let r = a.request("t", reserve_with_note(h(3), &long)).await;
+    assert!(is_ack(&r), "{r:?}");
+    let r = a.request("t", reserve_with_note(h(200), &long)).await;
+    assert_eq!(code(&r), Some(ErrorCode::Conflict));
+
+    // Requests and statuses count as well; the presence itself still gets through.
+    let ask = |note: Option<Sealed>| {
+        ClientMessage::TaskReleaseRequest(TaskReleaseRequest { task: h(200), note })
+    };
+    let r = a.request("t", ask(Some(sealed_note("YWxpY2U")))).await;
+    assert_eq!(code(&r), Some(ErrorCode::Limit));
+    assert!(is_ack(&a.request("t", ask(None)).await));
+    let status = |data: &str| {
+        ClientMessage::PresenceSet(PresenceSet {
+            state: PresenceState::Active,
+            status: Some(sealed_note(data)),
+        })
+    };
+    assert!(is_ack(&a.request("t", status("YWxpY2U")).await));
+    let is_alice = |f: &ServerFrame| {
+        matches!(&f.message, ServerMessage::PresenceUpdate(p)
+            if p.holder.member == member("alice") && p.state == PresenceState::Active)
+    };
+    let seen = b.until(is_alice).await;
+    assert!(
+        matches!(&seen.message, ServerMessage::PresenceUpdate(p) if p.status.is_none()),
+        "{seen:?}"
+    );
+
+    // Others have their own share, and a released task gives its bytes back.
+    let r = b.request("t", reserve_with_note(h(100), &long)).await;
+    assert!(is_ack(&r), "{r:?}");
+    let release = ClientMessage::TaskRelease(TaskRef { task: h(0) });
+    assert!(is_ack(&a.request("t", release).await));
+    let r = a.request("t", reserve_with_note(h(18), &long)).await;
+    assert!(is_ack(&r), "{r:?}");
+}
+
+#[tokio::test]
+async fn a_full_team_still_gets_its_snapshot() {
+    let s = start_official().await;
+    let long = longest_note();
+    // 16 members use up the team's 4 MiB; each on its own connection, all at once.
+    let mut members = tokio::task::JoinSet::new();
+    for m in 0..16u16 {
+        let (addr, long) = (s.addr, long.clone());
+        members.spawn(async move {
+            let (mut c, _) = Client::join(addr, "t", &format!("m{m}"), Role::Member).await;
+            for n in 0..16 {
+                let r = c
+                    .request("t", reserve_with_note(task_no(m * 32 + n), &long))
+                    .await;
+                assert!(is_ack(&r), "{m}/{n}: {r:?}");
+            }
+            c.close().await;
+        });
+    }
+    while let Some(done) = members.join_next().await {
+        done.unwrap();
+    }
+    let (mut late, _) = Client::join(s.addr, "t", "late", Role::Member).await;
+    let r = late
+        .request("t", reserve_with_note(task_no(900), "YQ"))
+        .await;
+    assert_eq!(code(&r), Some(ErrorCode::Limit));
+    assert!(is_ack(&late.request("t", reserve(task_no(900))).await));
+
+    let seen = snapshot_reservations(&s, "t", "observer").await;
+    assert_eq!(seen.len(), 257);
+    assert_eq!(
+        seen.iter().filter(|(_, _, note)| note.is_some()).count(),
+        256
+    );
+}
