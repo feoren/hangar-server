@@ -45,7 +45,8 @@ encrypted on the devices; the server stores and passes on data it cannot read.
 ## Get started in three steps
 
 1. **[Install the server](#install)** on your machine, the way that fits it.
-2. **[Connect Hangar](#connect-hangar)** to your server and sign in.
+2. **[Connect Hangar](#connect-hangar):** enter `https://<your domain>/api/v1` in its settings and
+   sign in.
 3. **[Invite your team](#invite-your-team).**
 
 ## Install
@@ -231,21 +232,24 @@ for x86_64 and ARM64. **Next:** [connect Hangar](#connect-hangar).
 
 ## Connect Hangar
 
-The same for every way of installing:
+The same for every way of installing. Your **server address** is your domain with `https://` in
+front and `/api/v1` at the end:
 
-1. In Hangar, open **Settings › Account** and enter as **Server address** your domain with
-   `https://` in front and `/api/v1` at the end: `https://team.example.org/api/v1`.
-2. Click **Apply**, then **Test connection**. Every check should get a green tick; if not,
-   Hangar names the cause.
-3. Click **Sign in**. Hangar shows a short code.
-4. Open your **sign-in link** from the installation in the browser and confirm the same code.
+```text
+https://team.example.org/api/v1
+```
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-server-check-light.png">
-  <img alt="Hangar settings, Account page: the server address with the Apply button, and below it Test connection with its results: the account API answers, the relay does not, with the cause named (forwarding missing, HTTP 404)" src="docs/images/hangar-server-check-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/connect-hangar-light.png">
+  <img alt="Hangar, Settings, Account: the server address https://team.example.org/api/v1 is entered next to the Apply button; below it, Test connection shows three green ticks: the account API answers, the relay answers with its version, the live connection works. The Sign in button is above." src="docs/images/connect-hangar-dark.png">
 </picture>
 
-<sub>Test connection checks every part of your server and names the cause when one is missing.</sub>
+1. In Hangar, open **Settings › Account** and unfold **Server address (self-hosting)**.
+2. Enter your server address and click **Apply**.
+3. Click **Test connection**. You should see three green ticks and the version of your server. If
+   a check fails, Hangar names the cause; see also [Troubleshooting](#troubleshooting).
+4. Click **Sign in**. Hangar shows a short code.
+5. Open your **sign-in link** from the installation in the browser and confirm the same code.
 
 The sign-in link works once and for one hour. A new one: `login-link you@example.org`, see
 [Server commands](#server-commands).
@@ -401,11 +405,15 @@ fresh server.
 </details>
 
 <details>
-<summary><strong>Test connection: the relay does not answer</strong></summary>
+<summary><strong>Test connection: the relay does not answer, or the live connection fails</strong></summary>
 <br>
 
-Your reverse proxy does not pass on WebSocket connections. Turn on WebSocket support for the
-domain (Nginx Proxy Manager: **Websockets Support**) and test again.
+Hangar shows the cause below the failed check:
+
+- **"The forwarding to the relay is missing":** your reverse proxy passes on only a part of the
+  domain. Forward the whole domain (`/`) to the server, not just `/api`.
+- **The live connection fails:** your reverse proxy does not pass on WebSocket connections. Turn on
+  WebSocket support for the domain (Nginx Proxy Manager: **Websockets Support**) and test again.
 
 </details>
 
