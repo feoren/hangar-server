@@ -9,8 +9,12 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/feoren/hangar/discussions</Support>
   <Project>https://github.com/feoren/hangar-server</Project>
+  <ReadMe>https://github.com/feoren/hangar-server#unraid</ReadMe>
+  <License>Elastic License 2.0</License>
+  <Beta>true</Beta>
   <Overview>Your team's own server for Hangar, the desktop app for running AI coding agents as a team. It connects the Hangar apps of your team: who works on what, reserved tasks, shared notes and decisions. Everything is encrypted on the devices; the server holds no keys. Free for one person, teams need a license. Needs a domain with HTTPS through your reverse proxy (for example Nginx Proxy Manager or SWAG) with WebSockets turned on. Full guide: https://github.com/feoren/hangar-server#unraid</Overview>
   <Category>Productivity: Network:Web Tools:</Category>
+  <ExtraSearchTerms>hangar team relay self-hosted ai coding agents collaboration</ExtraSearchTerms>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/feoren/hangar-server/main/unraid/hangar-server.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/feoren/hangar-server/main/unraid/hangar-server.png</Icon>
