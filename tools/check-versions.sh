@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fails when the default version in docker-compose.yml, install.sh, the Unraid template, the README
-# or the bug report template differs from Cargo.toml.
+# or the bug report template differs from Cargo.toml, or when the README screenshots show another
+# version (renew them with node tools/screenshots/connect.mjs).
 # Run from the repository root; a missing file is skipped.
 set -eu
 
@@ -31,6 +32,9 @@ if [ -f unraid/hangar-server.xml ]; then
 fi
 if [ -f install.sh ]; then
   check install.sh "$(sed -n 's/^DEFAULT_VERSION=\([0-9][^ ]*\)$/\1/p' install.sh | head -n 1)"
+fi
+if [ -f docs/images/connect-hangar.version ]; then
+  check docs/images/connect-hangar.version "$(tr -d '\r\n' < docs/images/connect-hangar.version)"
 fi
 
 [ "$status" = 0 ] && echo "versions match Cargo.toml ($cargo)"

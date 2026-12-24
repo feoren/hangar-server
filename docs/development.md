@@ -35,7 +35,9 @@ docs/                       formats, protocol, wishes for the protocol crate, se
 Dockerfile, docker-compose.yml (+ docker-compose.build.yml), .env.example
 install.sh                  install script (Docker and native), tests in tests/install/
 unraid/                     Unraid template (hangar-server.xml) and its icon
-tools/check-versions.sh     default versions in install.sh, docker-compose.yml, Unraid, README = Cargo.toml
+tools/check-versions.sh     default versions in install.sh, docker-compose.yml, Unraid, README and
+                            the README screenshots = Cargo.toml
+tools/screenshots/          renders the README screenshots of the app's server settings
 ```
 
 ### The app's crates (protocol and crypto)
@@ -101,8 +103,11 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 
 1. Raise `version` in `Cargo.toml`, `DEFAULT_VERSION` in `install.sh`, `HANGAR_VERSION` in
    `docker-compose.yml` and the image tags in `unraid/hangar-server.xml` and `README.md` (all
-   checked by `tools/check-versions.sh`), plus the placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml`;
-   commit, push, wait for CI.
+   checked by `tools/check-versions.sh`), plus the placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+   Then renew the README screenshots, which show the server version:
+   `node tools/screenshots/connect.mjs` (needs a checkout of the app with its dependencies as
+   `../hangar`, or at `HANGAR_DIR`, and Edge or Chrome). Look at both images; the check fails while
+   they show an older version. Commit, push, wait for CI.
 2. Tag and push: `git tag v0.8.1 && git push github v0.8.1`.
 3. The workflow `Release image` (`.github/workflows/release.yml`) checks that the tag matches
    `Cargo.toml`, builds amd64 and arm64 and pushes `ghcr.io/feoren/hangar-server:<version>`.
