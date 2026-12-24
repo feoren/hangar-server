@@ -2319,7 +2319,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- hyper 1.13.0 (https://github.com/hyperium/hyper)
+- hyper 1.13.1 (https://github.com/hyperium/hyper)
 
 ```text
 Copyright (c) 2014-2026 Sean McArthur
@@ -3595,7 +3595,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- getrandom 0.4.3 (https://github.com/rust-random/getrandom)
+- getrandom 0.4.4 (https://github.com/rust-random/getrandom)
 
 ```text
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -3794,11 +3794,11 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- tracing-attributes 0.1.31 (https://github.com/tokio-rs/tracing)
+- tracing-attributes 0.1.32 (https://github.com/tokio-rs/tracing)
 - tracing-core 0.1.36 (https://github.com/tokio-rs/tracing)
 - tracing-serde 0.2.0 (https://github.com/tokio-rs/tracing)
-- tracing-subscriber 0.3.23 (https://github.com/tokio-rs/tracing)
-- tracing 0.1.44 (https://github.com/tokio-rs/tracing)
+- tracing-subscriber 0.3.24 (https://github.com/tokio-rs/tracing)
+- tracing 0.1.45 (https://github.com/tokio-rs/tracing)
 
 ```text
 Copyright (c) 2019 Tokio Contributors
@@ -4960,7 +4960,7 @@ SOFTWARE.
 Used by:
 
 - tokio-stream 0.1.19 (https://github.com/tokio-rs/tokio)
-- tokio 1.54.1 (https://github.com/tokio-rs/tokio)
+- tokio 1.54.2 (https://github.com/tokio-rs/tokio)
 
 ```text
 MIT License
