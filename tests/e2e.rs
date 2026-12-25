@@ -469,17 +469,19 @@ async fn grace_period_without_memberlog_get_ends_with_4403() {
     let s = start(grace_config(300)).await;
     let (log, _alice, _a, bob, mut b, phone, mut p) = team_with_phone(&s).await;
     let removal = log.remove_device(&bob, &phone.holder);
+    // Measured from before the removal: the server starts the grace period before this client reads
+    // `device.removed`, so a clock started there runs short on a busy machine.
+    let started = std::time::Instant::now();
     assert!(is_ack(
         &b.request("t", ClientMessage::DeviceRemove(removal.clone()))
             .await
     ));
     p.until(|f| matches!(f.message, ServerMessage::DeviceRemoved(_)))
         .await;
-    let started = std::time::Instant::now();
     assert_eq!(p.close_code().await, Some(close::CLOSE_REMOVED));
     let waited = started.elapsed();
     assert!(
-        waited >= std::time::Duration::from_millis(150),
+        waited >= std::time::Duration::from_millis(300),
         "closed too early: {waited:?}"
     );
 }
