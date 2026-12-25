@@ -31,7 +31,9 @@ encrypted on the devices; the server stores and passes on data it cannot read.
   the Docker image.
 - **End-to-end encrypted:** the server holds no keys.
 - **Small:** 1 GB of memory is enough; x86_64 and ARM64.
-- **Low maintenance:** updates take one command or one click, the database migrates itself.
+- **Managed in the browser:** teams, invitations, license and server status, in 12 languages.
+- **Low maintenance:** updates take one command or one click, the server backs itself up every
+  day, and `doctor` checks the installation and says what to do.
 - **Free for one person;** teams need a license.
 
 > [!TIP]
@@ -213,7 +215,7 @@ container (the image has no shell); use the terminal as above.
 (umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\nIDENTITY=local\nTRUST_PROXY=true\n' \
   "$(openssl rand -hex 32)" > hangar-server.env)
 docker run -d --name hangar-server --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.9.0
+  -v hangar-data:/data --env-file hangar-server.env ghcr.io/feoren/hangar-server:0.10.0
 docker exec hangar-server hangar-server create-team you@example.org Team
 docker exec hangar-server hangar-server login-link you@example.org
 ```
@@ -285,6 +287,11 @@ After signing in with your sign-in link, everything is a click away, in 12 langu
 | `/account` | download your data, delete teams or the account |
 | `/status` | version, last backup and connections; for the addresses in `ADMIN_EMAILS` (see [Settings](#settings)) |
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/browser-pages-light.png">
+  <img alt="Two pages of the server in the browser. Left, the team Acme Robotics: 3 of 5 seats used, three members with their roles, an open invitation, and a form to invite people. Right, the license page: the license was saved, with the used seats, the end date and a field to upload a license file." src="docs/images/browser-pages-dark.png">
+</picture>
+
 ### Server commands
 
 The same and more works with commands on the server. Start each command with the line for your way of installing:
@@ -341,7 +348,7 @@ versions are listed under [Releases](https://github.com/feoren/hangar-server/rel
 | Install script | run the install command again |
 | Docker Compose | set `HANGAR_VERSION=<version>` in `/opt/hangar-server/.env`, then `docker compose pull && docker compose up -d` |
 | Portainer | set `HANGAR_VERSION` as a stack variable, then update the stack with **Re-pull image and redeploy** |
-| Unraid | **Docker › hangar-server › Edit**, change the version at the end of **Repository** (such as `:0.9.0`), **Apply** |
+| Unraid | **Docker › hangar-server › Edit**, change the version at the end of **Repository** (such as `:0.10.0`), **Apply** |
 | Docker image | `docker rm -f hangar-server`, then the same `docker run` with the new version; settings file and volume stay |
 
 ### Backups
