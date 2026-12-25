@@ -18,6 +18,7 @@ pub mod signed;
 pub mod ticket;
 pub mod tls;
 pub mod util;
+pub mod version;
 pub mod wire;
 
 use std::sync::Arc;

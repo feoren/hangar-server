@@ -56,6 +56,19 @@ matches() {
   printf '%s\n' "$1" | grep -Eq "$2"
 }
 
+# release_tag VERSION: the X.Y.Z that names the release tag and the image, also when the version
+# is given the way the server shows it (X.Y.Z-BUILD).
+release_tag() {
+  printf '%s\n' "$1" | sed 's/^\([0-9]*\.[0-9]*\.[0-9]*\)[-+][0-9][0-9]*$/\1/'
+}
+
+# release_asset ARCH SHA256SUMS: the file name of the static binary for ARCH in a release. It
+# carries the version with the build number; up to 0.9.0 it carried none.
+release_asset() {
+  sed -n "s/^[0-9a-f]\{64\} [ *]\(hangar-server-\([0-9][0-9.]*-[0-9][0-9]*-\)\{0,1\}$1-linux-musl\)\$/\1/p" "$2" \
+    | head -n 1
+}
+
 # has_tty: a terminal for questions exists (also when the script itself comes through a pipe).
 has_tty() { (: < /dev/tty) 2>/dev/null; }
 
@@ -353,7 +366,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-matches "$VERSION" '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || fail "not a version: $VERSION"
+matches "$VERSION" '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.]+)?$' || fail "not a version: $VERSION"
+VERSION=$(release_tag "$VERSION")
 case "$MODE" in ""|docker|native) ;; *) fail "HANGAR_MODE must be docker or native" ;; esac
 matches "$DOCKER_DIR" '^/[A-Za-z0-9._/-]*$' || fail "not an absolute folder: $DOCKER_DIR"
 [ "$(uname -s)" = Linux ] || fail "this script installs on Linux"
@@ -459,10 +473,10 @@ docker_install() {
 
 # --- Native way ------------------------------------------------------------------------------
 
-native_asset() {
+native_arch() {
   case "$(uname -m)" in
-    x86_64|amd64) say hangar-server-x86_64-linux-musl ;;
-    aarch64|arm64) say hangar-server-aarch64-linux-musl ;;
+    x86_64|amd64) say x86_64 ;;
+    aarch64|arm64) say aarch64 ;;
     *) fail "no binary for $(uname -m); use the Docker way" ;;
   esac
 }
@@ -470,18 +484,22 @@ native_asset() {
 # native_binary: downloads and verifies the binary, then installs it as the current version.
 # Nothing on the system changes before the checksum matches.
 native_binary() {
-  asset=$(native_asset)
+  arch=$(native_arch)
   tmp=$(mktemp -d)
   if [ -n "${HANGAR_BINARY:-}" ]; then
-    cp "$HANGAR_BINARY" "$tmp/$asset"
     cp "${HANGAR_SUMS:?HANGAR_SUMS is needed with HANGAR_BINARY}" "$tmp/SHA256SUMS"
   else
-    say "Downloading $asset $VERSION ..."
-    download "$RELEASE_URL/$asset" "$tmp/$asset"
     download "$RELEASE_URL/SHA256SUMS" "$tmp/SHA256SUMS"
   fi
-  grep " \*\{0,1\}$asset\$" "$tmp/SHA256SUMS" > "$tmp/expected" \
-    || { rm -rf "$tmp"; fail "$asset is not listed in SHA256SUMS"; }
+  asset=$(release_asset "$arch" "$tmp/SHA256SUMS")
+  [ -n "$asset" ] || { rm -rf "$tmp"; fail "no binary for $arch is listed in SHA256SUMS"; }
+  if [ -n "${HANGAR_BINARY:-}" ]; then
+    cp "$HANGAR_BINARY" "$tmp/$asset"
+  else
+    say "Downloading $asset ..."
+    download "$RELEASE_URL/$asset" "$tmp/$asset"
+  fi
+  grep " [ *]$asset\$" "$tmp/SHA256SUMS" > "$tmp/expected"
   (cd "$tmp" && sha256sum -c expected > /dev/null 2>&1) || { rm -rf "$tmp"; fail "checksum of $asset does not match; nothing was changed"; }
   install -d -m 755 "$LIB_DIR"
   install -m 755 "$tmp/$asset" "$LIB_DIR/hangar-server-$VERSION"

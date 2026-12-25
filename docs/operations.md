@@ -8,7 +8,9 @@ service on a Strato V-Server, and the full configuration. The short path is in t
 
 Every release `vX.Y.Z` publishes the image `ghcr.io/feoren/hangar-server:X.Y.Z` (amd64, arm64)
 and, on the GitHub release page, `install.sh`, `docker-compose.yml`, the static binaries
-`hangar-server-x86_64-linux-musl` and `hangar-server-aarch64-linux-musl`, and `SHA256SUMS`.
+`hangar-server-X.Y.Z-BUILD-x86_64-linux-musl` and `hangar-server-X.Y.Z-BUILD-aarch64-linux-musl`,
+and `SHA256SUMS`. `BUILD` is the build number that the server shows after its version (up to 0.9.0
+there was none); tags and image tags do without it.
 
 ### Install script (empty Linux server)
 

@@ -101,32 +101,49 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 
 ## Releasing
 
-Every part of the version number `X.Y.Z` has a meaning and rises only for that reason:
+Versions follow the scheme of all Hangar products, `X.Y.Z-BUILD`, for example `0.10.0-106`.
+Every part has a meaning and rises only for that reason:
 
 | Part | Rises for |
 | --- | --- |
 | `X` | fundamental or incompatible changes |
 | `Y` | new features |
 | `Z` | bug fixes only |
+| `BUILD` | every commit: the number of commits up to the released one (`git rev-list --count HEAD`); never reset |
 
-When `X` or `Y` rises, the parts after it go back to 0. Before every release, list the commits since
-the last tag and pick the number from them:
+When `X` or `Y` rises, the parts after it up to `Z` go back to 0. A release always raises `X`, `Y`
+or `Z`, never `BUILD` alone. Before every release, list the commits since the last tag and pick the
+number from them:
 `git log --oneline "$(git describe --tags --abbrev=0)..HEAD"`. A breaking change raises `X`, otherwise
 one `feat` commit is enough to raise `Y`. Published numbers are never changed.
 
-1. Raise `version` in `Cargo.toml`, `DEFAULT_VERSION` in `install.sh`, `HANGAR_VERSION` in
-   `docker-compose.yml` and the image tags in `unraid/hangar-server.xml` and `README.md` (all
-   checked by `tools/check-versions.sh`), plus the placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+| Where | Form |
+| --- | --- |
+| `Cargo.toml`, `Cargo.lock` | `X.Y.Z+BUILD`; SemVer reads a `-` as a pre-release |
+| start page, `GET /health`, release title, names of the binaries, README screenshots, bug report template | `X.Y.Z-BUILD` |
+| git tag, image tag, `install.sh`, `docker-compose.yml`, Unraid template, README commands | `vX.Y.Z` and `X.Y.Z` |
+
+Releases up to 0.9.0 have no build number.
+
+1. Raise `version` in `Cargo.toml` to `X.Y.Z+BUILD`. `BUILD` counts the release commit itself, so
+   before committing it is `$(($(git rev-list --count HEAD) + 1))`. Raise `DEFAULT_VERSION` in
+   `install.sh`, `HANGAR_VERSION` in `docker-compose.yml` and the image tags in
+   `unraid/hangar-server.xml` and `README.md` to `X.Y.Z`, and the placeholder in
+   `.github/ISSUE_TEMPLATE/bug_report.yml` to `X.Y.Z-BUILD` (all checked by
+   `tools/check-versions.sh`).
    Then renew the README screenshots, which show the server version:
    `node tools/screenshots/connect.mjs` (needs a checkout of the app with its dependencies as
    `../hangar`, or at `HANGAR_DIR`, and Edge or Chrome). Look at both images; the check fails while
-   they show an older version. Commit, push, wait for CI.
+   they show an older version. Commit, run `sh tools/check-versions.sh --release` (it compares
+   `BUILD` with the history), push, wait for CI. Every further commit before the tag needs `BUILD`
+   (and with it the screenshots and the bug report template) raised again.
 2. Tag and push: `git tag v0.8.1 && git push github v0.8.1`.
-3. The workflow `Release image` (`.github/workflows/release.yml`) checks that the tag matches
-   `Cargo.toml`, builds amd64 and arm64 and pushes `ghcr.io/feoren/hangar-server:<version>`.
+3. The workflow `Release image` (`.github/workflows/release.yml`) checks that the tag and
+   the build number match `Cargo.toml` and the history, builds amd64 and arm64 and pushes
+   `ghcr.io/feoren/hangar-server:X.Y.Z`.
    No `latest` tag. From the same build it takes the static binaries and creates the GitHub
    release (in a job of its own, the only one with write access to the repository) with
-   `hangar-server-x86_64-linux-musl`, `hangar-server-aarch64-linux-musl`,
+   `hangar-server-X.Y.Z-BUILD-x86_64-linux-musl`, `hangar-server-X.Y.Z-BUILD-aarch64-linux-musl`,
    `install.sh`, `docker-compose.yml`, `LICENSE`, `THIRD_PARTY_LICENSES.md` and `SHA256SUMS`;
    `releases/latest/download/...` then
    points to them. Image and files carry a signed build provenance (Sigstore); check it with

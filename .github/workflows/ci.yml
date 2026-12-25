@@ -150,19 +150,24 @@ jobs:
 
       - name: Lint
         run: |
-          shellcheck -x install.sh tests/install/caddyfile.sh tools/check-versions.sh
+          shellcheck -x install.sh tests/install/caddyfile.sh tests/install/release.sh tools/check-versions.sh
           sh tests/install/caddyfile.sh
+          sh tests/install/release.sh
 
       - name: Build image and binary
         env:
           DOCKER_BUILDKIT: "1"
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          # Image tags name X.Y.Z, file names X.Y.Z-BUILD.
+          shown=$(printf '%s' "$version" | tr + -)
+          version=${version%%+*}
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "SHOWN=$shown" >> "$GITHUB_ENV"
           docker build -t "ghcr.io/feoren/hangar-server:$version" .
           docker build --target binary --output type=local,dest=/tmp/bin .
-          mv /tmp/bin/hangar-server /tmp/bin/hangar-server-x86_64-linux-musl
-          (cd /tmp/bin && sha256sum hangar-server-x86_64-linux-musl > SHA256SUMS)
+          mv /tmp/bin/hangar-server "/tmp/bin/hangar-server-$shown-x86_64-linux-musl"
+          (cd /tmp/bin && sha256sum hangar-server-* > SHA256SUMS)
 
       # Some hosted runners have their own outbound proxy listening on 127.0.0.2:443
       # (actions/runner-images#15496), so publishing on all addresses fails. There, publish on
@@ -198,7 +203,7 @@ jobs:
         run: |
           run() {
             sudo HANGAR_MODE=native HANGAR_DOMAIN=team.example.org HANGAR_EMAIL=ci@example.org \
-              HANGAR_SKIP_CADDY=1 HANGAR_BINARY=/tmp/bin/hangar-server-x86_64-linux-musl \
+              HANGAR_SKIP_CADDY=1 HANGAR_BINARY="/tmp/bin/hangar-server-$SHOWN-x86_64-linux-musl" \
               HANGAR_SUMS="${1:-/tmp/bin/SHA256SUMS}" HANGAR_VERSION="${2:-$VERSION}" sh install.sh
           }
           sudo mv /opt/hangar-server /opt/hangar-server-docker
@@ -215,7 +220,7 @@ jobs:
           run
           after=$(sudo grep '^SERVER_SECRET=' /etc/hangar-server/.env)
           [ "$before" = "$after" ]
-          curl -fsS http://127.0.0.1:8080/health
+          curl -fsS http://127.0.0.1:8080/health | tee /dev/stderr | grep -qF "\"version\":\"$SHOWN\""
           sudo hangar-server teams | grep -q 'Team'
           # An unfinished installation (no marker) is continued: same secret, still one team.
           sudo rm /etc/hangar-server/.install-complete

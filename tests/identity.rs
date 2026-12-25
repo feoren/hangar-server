@@ -1719,7 +1719,11 @@ async fn start_page_names_the_address_for_the_app() {
     assert!(r.body.contains("<html lang=\"de\""), "{}", r.body);
     assert!(r.body.contains("Hangar Server läuft"), "{}", r.body);
     assert!(r.body.contains(&format!("{ORIGIN}/api/v1")), "{}", r.body);
-    assert!(r.body.contains(env!("CARGO_PKG_VERSION")), "{}", r.body);
+    assert!(
+        r.body.contains(hangar_server::version::VERSION),
+        "{}",
+        r.body
+    );
     assert!(r.body.contains("<svg class=\"mark\""), "the logo is inline");
     let ar = call(app, "GET", "/", &[("accept-language", "ar")], None).await;
     assert!(ar.body.contains("dir=\"rtl\""), "{}", ar.body);

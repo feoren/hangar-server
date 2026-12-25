@@ -90,7 +90,7 @@ pub fn home(headers: &HeaderMap, config: &Config) -> Response {
         r#"<p class="muted version">{}</p>"#,
         escape(&fill(
             s.page_home_version,
-            &[("version", env!("CARGO_PKG_VERSION"))]
+            &[("version", crate::version::VERSION)]
         ))
     ));
     page(lang, s.page_home_title, &body, StatusCode::OK)

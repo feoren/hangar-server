@@ -65,7 +65,7 @@ async fn health(State(state): State<AppState>) -> Response {
     {
         Ok(_) => (
             StatusCode::OK,
-            Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") })),
+            Json(json!({ "status": "ok", "version": crate::version::VERSION })),
         )
             .into_response(),
         Err(error) => {

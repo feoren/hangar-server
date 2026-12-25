@@ -42,7 +42,10 @@ const loadPackage = (name) => {
   return load(path.join(root, typeof file === "string" ? file : file.default));
 };
 
-const version = /^version = "(.+)"$/m.exec(readFileSync(path.join(REPO, "Cargo.toml"), "utf8"))[1];
+// Cargo.toml holds X.Y.Z+BUILD; the server reports X.Y.Z-BUILD.
+const version = /^version = "(.+)"$/m
+  .exec(readFileSync(path.join(REPO, "Cargo.toml"), "utf8"))[1]
+  .replace("+", "-");
 const appVersion = JSON.parse(
   readFileSync(path.join(HANGAR, "src-tauri/tauri.conf.json"), "utf8"),
 ).version;

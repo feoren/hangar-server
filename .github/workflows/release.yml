@@ -1,4 +1,4 @@
-# Publishes the image for a release: a tag vX.Y.Z (the version in Cargo.toml) builds
+# Publishes the image for a release: a tag vX.Y.Z (X.Y.Z+BUILD in Cargo.toml) builds
 # ghcr.io/<owner>/hangar-server:X.Y.Z for linux/amd64 and linux/arm64 and pushes it.
 #
 #   git tag v0.4.0 && git push github v0.4.0
@@ -44,6 +44,8 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    outputs:
+      shown: ${{ steps.version.outputs.shown }}
     # No contents: write here: QEMU, Buildx and the build cache run in this job; only the small
     # release job below may create the release.
     permissions:
@@ -56,19 +58,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The build number counts the commits.
+          fetch-depth: 0
 
-      # The tag must match the version that the binary reports.
+      # The tag must match the version that the binary reports, and the build number the commits.
       - name: Version
         id: version
         run: |
           tag="${GITHUB_REF_NAME#v}"
           cargo_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          if [ "$tag" != "$cargo_version" ]; then
+          if [ "$tag" != "${cargo_version%%+*}" ]; then
             echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $cargo_version"
             exit 1
           fi
-          sh tools/check-versions.sh
+          sh tools/check-versions.sh --release
           echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "shown=$(printf '%s' "$cargo_version" | tr + -)" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hangar-server" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -92,7 +97,7 @@ jobs:
           tags: ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.version=${{ steps.version.outputs.shown }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Elastic-2.0
           cache-from: type=gha
@@ -117,10 +122,12 @@ jobs:
           cache-from: type=gha
 
       - name: Assets
+        env:
+          SHOWN: ${{ steps.version.outputs.shown }}
         run: |
           mkdir dist
-          cp out/linux_amd64/hangar-server dist/hangar-server-x86_64-linux-musl
-          cp out/linux_arm64/hangar-server dist/hangar-server-aarch64-linux-musl
+          cp out/linux_amd64/hangar-server "dist/hangar-server-$SHOWN-x86_64-linux-musl"
+          cp out/linux_arm64/hangar-server "dist/hangar-server-$SHOWN-aarch64-linux-musl"
           cp install.sh docker-compose.yml LICENSE THIRD_PARTY_LICENSES.md dist/
           (cd dist && sha256sum hangar-server-* install.sh docker-compose.yml LICENSE THIRD_PARTY_LICENSES.md > SHA256SUMS)
           cat dist/SHA256SUMS
@@ -163,6 +170,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          SHOWN: ${{ needs.image.outputs.shown }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag \
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Hangar Server $SHOWN Beta" --generate-notes --verify-tag \
             --notes "Hangar Server is in beta: details can still change between versions. Back up your data before an update."
