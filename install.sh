@@ -63,9 +63,9 @@ release_tag() {
 }
 
 # release_asset ARCH SHA256SUMS: the file name of the static binary for ARCH in a release. It
-# carries the version with the build number; up to 0.9.0 it carried none.
+# carries the version, with the build number if there is one; up to 0.9.0 it carried neither.
 release_asset() {
-  sed -n "s/^[0-9a-f]\{64\} [ *]\(hangar-server-\([0-9][0-9.]*-[0-9][0-9]*-\)\{0,1\}$1-linux-musl\)\$/\1/p" "$2" \
+  sed -n "s/^[0-9a-f]\{64\} [ *]\(hangar-server-\([0-9][0-9.]*-\([0-9][0-9]*-\)\{0,1\}\)\{0,1\}$1-linux-musl\)\$/\1/p" "$2" \
     | head -n 1
 }
 

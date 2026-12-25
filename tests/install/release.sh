@@ -26,6 +26,8 @@ is "asset: with the build number" "$(release_asset x86_64 "$sums")" hangar-serve
 is "asset: the other architecture" "$(release_asset aarch64 "$sums")" hangar-server-0.10.0-106-aarch64-linux-musl
 printf '%s  %s\n' "$zeros" hangar-server-x86_64-linux-musl > "$sums"
 is "asset: up to 0.9.0" "$(release_asset x86_64 "$sums")" hangar-server-x86_64-linux-musl
+printf '%s  %s\n' "$zeros" hangar-server-0.9.0-x86_64-linux-musl > "$sums"
+is "asset: version without a build number" "$(release_asset x86_64 "$sums")" hangar-server-0.9.0-x86_64-linux-musl
 is "asset: not in the release" "$(release_asset aarch64 "$sums")" ""
 printf '%s  %s\n' "$zeros" ../hangar-server-x86_64-linux-musl > "$sums"
 is "asset: no path in the name" "$(release_asset x86_64 "$sums")" ""
