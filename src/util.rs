@@ -22,6 +22,70 @@ pub fn now_s() -> i64 {
 
 /// Cryptographically secure random bytes from the operating system. A failure here cannot be
 /// recovered from (no randomness means no secure tokens), so the call panics.
+/// Year, month and day of a Unix time in UTC (proleptic Gregorian calendar, no time zone
+/// database; algorithm "civil_from_days" by Howard Hinnant).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// `YYYY-MM-DD` (UTC) from Unix seconds.
+pub fn utc_date(unix_s: i64) -> String {
+    let (year, month, day) = civil(unix_s.div_euclid(86_400));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// `YYYY-MM-DD hh:mm UTC` from Unix seconds.
+pub fn utc_minute(unix_s: i64) -> String {
+    let secs = unix_s.rem_euclid(86_400);
+    format!(
+        "{} {:02}:{:02} UTC",
+        utc_date(unix_s),
+        secs / 3600,
+        secs % 3600 / 60
+    )
+}
+
+/// `YYYYMMDD-hhmmss` (UTC), for file names; sorts by time.
+pub fn utc_stamp(unix_s: i64) -> String {
+    let secs = unix_s.rem_euclid(86_400);
+    format!(
+        "{}-{:02}{:02}{:02}",
+        utc_date(unix_s).replace('-', ""),
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
+}
+
+/// The Unix time of a [`utc_stamp`]; `None` for anything else.
+pub fn parse_utc_stamp(stamp: &str) -> Option<i64> {
+    let digits = |range: std::ops::Range<usize>| {
+        let part = stamp.get(range)?;
+        part.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| part.parse::<i64>().ok())?
+    };
+    let (year, month, day) = (digits(0..4)?, digits(4..6)?, digits(6..8)?);
+    let time = digits(9..11)? * 3600 + digits(11..13)? * 60 + digits(13..15)?;
+    // "days_from_civil", the inverse of `civil`.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = (month + 9) % 12;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + (153 * mp + 2) / 5 + day - 1;
+    let unix_s = (era * 146_097 + doe - 719_468) * 86_400 + time;
+    // Only the exact form comes back unchanged (no 31 February, no 25 o'clock).
+    (utc_stamp(unix_s) == stamp).then_some(unix_s)
+}
+
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut out = [0u8; N];
     #[allow(clippy::expect_used)]
@@ -199,5 +263,33 @@ mod tests {
         assert_eq!(unb64(&b64(b"hangar")), Some(b"hangar".to_vec()));
         assert_eq!(unb64("aGFuZ2Fy="), None);
         assert_eq!(unb64("aGFu+2Fy"), None);
+    }
+
+    #[test]
+    fn utc_time() {
+        assert_eq!(utc_minute(0), "1970-01-01 00:00 UTC");
+        assert_eq!(utc_minute(951_782_400), "2000-02-29 00:00 UTC");
+        assert_eq!(utc_minute(1_794_225_600), "2026-11-09 12:00 UTC");
+        assert_eq!(utc_minute(-60), "1969-12-31 23:59 UTC");
+    }
+
+    #[test]
+    fn stamps_in_file_names() {
+        assert_eq!(utc_stamp(1_794_225_661), "20261109-120101");
+        for t in [0, 951_782_400, 951_868_800, 1_794_225_661, 4_102_444_799] {
+            assert_eq!(parse_utc_stamp(&utc_stamp(t)), Some(t));
+        }
+        for bad in [
+            "",
+            "20261109",
+            "20260231-000000",
+            "20261109-250000",
+            "20261109-1201011",
+            "2026110a-120101",
+            "20261109_120101",
+            "äöüäöüäöü",
+        ] {
+            assert_eq!(parse_utc_stamp(bad), None, "{bad}");
+        }
     }
 }

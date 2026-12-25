@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 
-use super::pages::{self, csrf_ok, csrf_token, hidden, message, page, same_origin, t};
+use super::pages::{
+    self, csrf_ok, csrf_token, hidden, message, message_to, page, same_origin, t, view, Ui,
+};
 use super::{bearer, ApiError, ApiResult, Identity};
 use crate::config::{Config, Signup};
 use crate::db::{begin_write, Db, Tx};
@@ -68,16 +70,20 @@ pub struct User {
     pub email: String,
     pub lang: String,
     pub session_id: String,
+    /// Runs the server (`ADMIN_EMAILS`) and has proven the address: whoever opened an invitation
+    /// link in place of the operator is not the operator.
+    pub operator: bool,
 }
 
 pub(crate) fn identity(state: &AppState) -> ApiResult<&Arc<Identity>> {
     state.identity.as_ref().ok_or(ApiError::NOT_FOUND)
 }
 
-async fn user_by_token(db: &Db, token: &str, kind: &str) -> ApiResult<Option<User>> {
+async fn user_by_token(identity: &Identity, token: &str, kind: &str) -> ApiResult<Option<User>> {
+    let db = &identity.db;
     let now = now_s();
     let row = sqlx::query(
-        "SELECT u.id, u.email, u.lang, s.id AS session_id FROM auth_tokens t \
+        "SELECT u.id, u.email, u.lang, u.unproven, s.id AS session_id FROM auth_tokens t \
          JOIN auth_sessions s ON s.id = t.session_id JOIN users u ON u.id = s.user_id \
          WHERE t.hash = ? AND t.kind = ? AND t.expires_at > ? AND s.revoked_at IS NULL AND s.expires_at > ?",
     )
@@ -88,9 +94,11 @@ async fn user_by_token(db: &Db, token: &str, kind: &str) -> ApiResult<Option<Use
     .fetch_optional(db)
     .await?;
     let Some(row) = row else { return Ok(None) };
+    let email: String = row.get("email");
     let user = User {
+        operator: row.get::<i64, _>("unproven") == 0 && identity.config.is_operator(&email),
         id: row.get("id"),
-        email: row.get("email"),
+        email,
         lang: row.get("lang"),
         session_id: row.get("session_id"),
     };
@@ -106,7 +114,7 @@ async fn user_by_token(db: &Db, token: &str, kind: &str) -> ApiResult<Option<Use
 /// Signed-in app (bearer access token).
 pub async fn authenticate(identity: &Identity, headers: &HeaderMap) -> ApiResult<User> {
     let token = bearer(headers).ok_or(ApiError::UNAUTHORIZED)?;
-    user_by_token(&identity.db, token, "access")
+    user_by_token(identity, token, "access")
         .await?
         .ok_or(ApiError::UNAUTHORIZED)
 }
@@ -114,7 +122,7 @@ pub async fn authenticate(identity: &Identity, headers: &HeaderMap) -> ApiResult
 /// Signed-in browser (session cookie).
 pub async fn browser_user(identity: &Identity, headers: &HeaderMap) -> ApiResult<Option<User>> {
     match pages::read_cookie(headers, pages::cookie_name(&identity.config)) {
-        Some(token) if token.len() <= 128 => user_by_token(&identity.db, token, "browser").await,
+        Some(token) if token.len() <= 128 => user_by_token(identity, token, "browser").await,
         _ => Ok(None),
     }
 }
@@ -269,7 +277,7 @@ pub async fn housekeeping(db: &Db) -> Result<(), sqlx::Error> {
 /// Allowed return targets after the magic link (no open redirects).
 fn safe_return(raw: Option<&str>) -> String {
     match raw {
-        Some(path) if ["/device", DEVICES_PAGE, ACCOUNT_PAGE].contains(&path) => path.to_owned(),
+        Some(path) if RETURN_PAGES.contains(&path) => path.to_owned(),
         Some(path)
             if path.strip_prefix("/device?code=").is_some_and(|c| {
                 c.len() == 9 && c.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
@@ -285,6 +293,34 @@ fn safe_return(raw: Option<&str>) -> String {
 pub const DEVICES_PAGE: &str = "/account/devices";
 /// Browser page of the account: data export, deletion.
 pub const ACCOUNT_PAGE: &str = "/account";
+/// Browser page to confirm the code of an app that signs in.
+pub const DEVICE_PAGE: &str = "/device";
+/// Browser pages of the teams; one team is `/teams/{id}`.
+pub const TEAMS_PAGE: &str = "/teams";
+/// Browser page of the account's license.
+pub const LICENSE_PAGE: &str = "/account/license";
+/// Browser page about the server, for the people in `ADMIN_EMAILS`.
+pub const STATUS_PAGE: &str = "/status";
+/// Pages a sign-in link may lead back to.
+const RETURN_PAGES: [&str; 6] = [
+    DEVICE_PAGE,
+    DEVICES_PAGE,
+    ACCOUNT_PAGE,
+    TEAMS_PAGE,
+    LICENSE_PAGE,
+    STATUS_PAGE,
+];
+
+/// The signed-in person behind a form, if it comes from our own page.
+pub(crate) async fn form_user(
+    identity: &Identity,
+    headers: &HeaderMap,
+    csrf: Option<&str>,
+) -> Option<User> {
+    let user = browser_user(identity, headers).await.ok().flatten()?;
+    (same_origin(headers, &identity.config) && csrf_ok(&identity.config, &user.session_id, csrf))
+        .then_some(user)
+}
 
 /// Whether the magic link was requested in this browser (its cookie matches the stored hash).
 fn same_browser(bound: Option<&str>, browser: Option<&str>) -> bool {
@@ -437,31 +473,26 @@ pub async fn email_submit(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = t(&headers, &identity.config);
     if !same_origin(&headers, &identity.config) {
-        return message(
-            lang,
+        return message_to(
+            ui,
             s.page_sign_in,
             s.page_link_invalid,
             "error",
             StatusCode::FORBIDDEN,
+            (ACCOUNT_PAGE, s.page_link_new),
         );
     }
     if !identity.mailer.enabled() {
-        return message(
-            lang,
-            s.page_sign_in,
-            s.page_no_mail,
-            "muted",
-            StatusCode::OK,
-        );
+        return message(ui, s.page_sign_in, s.page_no_mail, "muted", StatusCode::OK);
     }
     let browser = random_token();
     let mut response = match request_magic_link(
         identity,
         &form.email,
         form.return_to.as_deref(),
-        lang,
+        ui.lang,
         &ip,
         Some(&browser),
     )
@@ -471,29 +502,24 @@ pub async fn email_submit(
         | Err(ApiError {
             code: "invalid_request",
             ..
-        }) => message(
-            lang,
-            s.page_sign_in,
-            s.page_email_sent,
-            "ok",
-            StatusCode::OK,
-        ),
+        }) => message(ui, s.page_sign_in, s.page_email_sent, "ok", StatusCode::OK),
         Err(ApiError {
             code: "rate_limited",
             ..
         }) => message(
-            lang,
+            ui,
             s.page_sign_in,
             s.page_too_many,
             "error",
             StatusCode::TOO_MANY_REQUESTS,
         ),
-        Err(_) => message(
-            lang,
+        Err(_) => message_to(
+            ui,
             s.page_sign_in,
             s.page_link_invalid,
             "error",
             StatusCode::INTERNAL_SERVER_ERROR,
+            (ACCOUNT_PAGE, s.page_link_new),
         ),
     };
     // Always set, whether a mail was produced or not (reveals nothing about addresses).
@@ -518,7 +544,7 @@ pub async fn magic_page(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = view(&headers, &identity.config);
     let row: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT email, browser_hash FROM magic_links WHERE hash = ? AND used_at IS NULL AND expires_at > ?",
     )
@@ -529,12 +555,13 @@ pub async fn magic_page(
     .ok()
     .flatten();
     let Some((email, bound)) = row else {
-        return message(
-            lang,
+        return message_to(
+            ui,
             s.page_sign_in,
             s.page_link_invalid,
             "error",
             StatusCode::NOT_FOUND,
+            (ACCOUNT_PAGE, s.page_link_new),
         );
     };
     // Someone may forward a link requested for their own address, so that the person who opens
@@ -557,7 +584,7 @@ pub async fn magic_page(
         token = escape(&token),
         button = escape(s.page_sign_in),
     );
-    page(lang, s.page_sign_in, &body, StatusCode::OK)
+    page(ui, s.page_sign_in, &body, StatusCode::OK)
 }
 
 /// POST: redeems the link once and starts the browser session.
@@ -569,18 +596,19 @@ pub async fn magic_consume(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = t(&headers, &identity.config);
     if !same_origin(&headers, &identity.config) {
-        return message(
-            lang,
+        return message_to(
+            ui,
             s.page_sign_in,
             s.page_link_invalid,
             "error",
             StatusCode::FORBIDDEN,
+            (ACCOUNT_PAGE, s.page_link_new),
         );
     }
     let browser = pages::read_cookie(&headers, pages::login_cookie_name(&identity.config));
-    match consume_magic(identity, &token, lang, browser).await {
+    match consume_magic(identity, &token, ui.lang, browser).await {
         Ok(Some((cookie, return_to))) => {
             let mut response = Redirect::to(&return_to).into_response();
             response.headers_mut().insert(
@@ -598,19 +626,21 @@ pub async fn magic_consume(
             );
             response
         }
-        Ok(None) => message(
-            lang,
+        Ok(None) => message_to(
+            ui,
             s.page_sign_in,
             s.page_link_invalid,
             "error",
             StatusCode::NOT_FOUND,
+            (ACCOUNT_PAGE, s.page_link_new),
         ),
-        Err(_) => message(
-            lang,
+        Err(_) => message_to(
+            ui,
             s.page_sign_in,
             s.page_link_invalid,
             "error",
             StatusCode::INTERNAL_SERVER_ERROR,
+            (ACCOUNT_PAGE, s.page_link_new),
         ),
     }
 }
@@ -1141,11 +1171,11 @@ pub async fn refresh(db: &Db, token: &str) -> Result<TokenResponse, &'static str
 /// [`safe_return`]); without mail delivery, a note to ask the admin for a link.
 pub(crate) fn sign_in_page(
     identity: &Identity,
-    lang: &str,
+    ui: Ui<'_>,
     title: &str,
     return_to: &str,
 ) -> Response {
-    let s = crate::mail::i18n::strings(lang);
+    let s = crate::mail::i18n::strings(ui.lang);
     let body = if identity.mailer.enabled() {
         format!(
             r#"<h1>{title}</h1><p>{prompt}</p><form method="post" action="/auth/email">{ret}<label for="email">{label}</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"><button type="submit">{send}</button></form>"#,
@@ -1162,7 +1192,7 @@ pub(crate) fn sign_in_page(
             escape(s.page_no_mail)
         )
     };
-    page(lang, title, &body, StatusCode::OK)
+    page(ui, title, &body, StatusCode::OK)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1178,16 +1208,22 @@ pub async fn device_page(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = view(&headers, &identity.config);
     let code = query.code.as_deref().and_then(normalize_user_code);
+    let kept = code.as_ref().map(|code| format!("code={code}"));
+    let ui = match &kept {
+        Some(query) => ui.keeping(query),
+        None => ui,
+    };
     let user = browser_user(identity, &headers).await.ok().flatten();
     let Some(user) = user else {
         // Sign in first; afterwards the link leads back here.
         let return_to = code
             .as_ref()
             .map_or("/device".to_owned(), |c| format!("/device?code={c}"));
-        return sign_in_page(identity, lang, s.page_device_title, &return_to);
+        return sign_in_page(identity, ui, s.page_device_title, &return_to);
     };
+    let ui = ui.signed_in(&user, DEVICE_PAGE);
     let csrf = csrf_token(&identity.config, &user.session_id);
     let signed_in = escape(&fill(s.page_signed_in, &[("email", &user.email)]));
     let label = match &code {
@@ -1204,7 +1240,7 @@ pub async fn device_page(
                 now_s(),
             ) {
                 return message(
-                    lang,
+                    ui,
                     s.page_device_title,
                     s.page_too_many,
                     "error",
@@ -1224,12 +1260,13 @@ pub async fn device_page(
                 Some((label, Some(platform))) => format!("{label} ({platform})"),
                 Some((label, None)) => label,
                 None => {
-                    return message(
-                        lang,
+                    return message_to(
+                        ui,
                         s.page_device_title,
                         s.page_code_invalid,
                         "error",
                         StatusCode::NOT_FOUND,
+                        (DEVICE_PAGE, s.page_code_again),
                     )
                 }
             }
@@ -1255,7 +1292,7 @@ pub async fn device_page(
             cont = escape(s.page_continue),
         ),
     };
-    page(lang, s.page_device_title, &body, StatusCode::OK)
+    page(ui, s.page_device_title, &body, StatusCode::OK)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1274,20 +1311,22 @@ pub async fn device_decide(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = t(&headers, &identity.config);
     let user = browser_user(identity, &headers).await.ok().flatten();
     let Some(user) = user.filter(|u| {
         same_origin(&headers, &identity.config)
             && csrf_ok(&identity.config, &u.session_id, form.csrf.as_deref())
     }) else {
-        return message(
-            lang,
+        return message_to(
+            ui,
             s.page_device_title,
             s.page_code_invalid,
             "error",
             StatusCode::FORBIDDEN,
+            (DEVICE_PAGE, s.page_code_again),
         );
     };
+    let ui = ui.signed_in(&user, DEVICE_PAGE);
     let now = now_s();
     if !identity.limiter.hit(
         "device-decide",
@@ -1307,7 +1346,7 @@ pub async fn device_decide(
         now,
     ) {
         return message(
-            lang,
+            ui,
             s.page_device_title,
             s.page_too_many,
             "error",
@@ -1315,12 +1354,13 @@ pub async fn device_decide(
         );
     }
     let Some(code) = normalize_user_code(&form.user_code) else {
-        return message(
-            lang,
+        return message_to(
+            ui,
             s.page_device_title,
             s.page_code_invalid,
             "error",
             StatusCode::BAD_REQUEST,
+            (DEVICE_PAGE, s.page_code_again),
         );
     };
     let status = if form.decision == "approve" {
@@ -1337,25 +1377,26 @@ pub async fn device_decide(
         .await;
     match done {
         Ok(r) if r.rows_affected() == 1 && status == "approved" => message(
-            lang,
+            ui,
             s.page_device_title,
             s.page_device_done,
             "ok",
             StatusCode::OK,
         ),
         Ok(r) if r.rows_affected() == 1 => message(
-            lang,
+            ui,
             s.page_device_title,
             s.page_device_denied,
             "muted",
             StatusCode::OK,
         ),
-        _ => message(
-            lang,
+        _ => message_to(
+            ui,
             s.page_device_title,
             s.page_code_invalid,
             "error",
             StatusCode::NOT_FOUND,
+            (DEVICE_PAGE, s.page_code_again),
         ),
     }
 }

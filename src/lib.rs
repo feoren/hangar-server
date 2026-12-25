@@ -9,11 +9,14 @@
 pub mod backup;
 pub mod config;
 pub mod db;
+pub mod doctor;
 pub mod http;
 pub mod identity;
 pub mod license;
 pub mod mail;
+pub mod ops;
 pub mod relay;
+pub mod restore;
 pub mod signed;
 pub mod ticket;
 pub mod tls;
@@ -90,8 +93,11 @@ pub async fn build(config: Config) -> Result<Server, StartError> {
             ),
         }
     }
+    let ops = Arc::new(ops::Ops::default());
+    ops.spawn(&config, &shutdown_rx);
     let state = AppState {
         config,
+        ops,
         relay,
         identity,
         shutdown: shutdown_rx,

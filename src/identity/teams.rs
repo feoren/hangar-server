@@ -30,16 +30,16 @@ use tokio::sync::{mpsc, watch};
 
 use super::auth::{
     authenticate, browser_user, find_or_create_user, identity, mail_lang, start_browser_session,
-    User, BROWSER_TTL_S,
+    User, BROWSER_TTL_S, TEAMS_PAGE,
 };
-use super::pages::{self, csrf_ok, csrf_token, hidden, message, page, same_origin, t};
+use super::pages::{self, csrf_ok, csrf_token, hidden, message, page, same_origin, t, view};
 use super::{to_the_end, ApiError, ApiResult, Identity};
 use crate::config::Config;
 use crate::db::{begin_write, Db};
 use crate::http::ratelimit::Rule;
 use crate::http::AppState;
 use crate::license::{self, LicenseClaims, FREE_SEATS};
-use crate::mail::i18n::{fill, pick};
+use crate::mail::i18n::{fill, pick, Strings};
 use crate::mail::templates::{escape, MailKind};
 use crate::relay::team::Attention;
 use crate::signed::{self, TICKET_CONTEXT};
@@ -50,6 +50,9 @@ pub const INVITATION_TTL_S: i64 = 7 * 86_400;
 pub const MAX_INVITES_PER_REQUEST: usize = 20;
 pub const TICKET_TTL_S: i64 = 60;
 const ATTENTION_INTERVAL_S: i64 = 3600;
+/// Where a new member gets the app.
+const DOWNLOAD_URL: &str = "https://hangar.feoren.com/download/";
+const DOWNLOAD_HOST: &str = "hangar.feoren.com/download";
 /// Invitation mails per account and hour, counting each address and each resend separately.
 const INVITE_RULE: Rule = Rule {
     limit: 50,
@@ -93,15 +96,6 @@ pub(crate) async fn require_member(
 }
 
 /// The account's license, if stored and still valid with the configured keys.
-async fn license_of(
-    conn: &mut SqliteConnection,
-    identity: &Identity,
-    user: &str,
-) -> Result<Option<LicenseClaims>, sqlx::Error> {
-    stored_license(conn, &identity.config, user).await
-}
-
-/// [`license_of`] for the host commands, which have the configuration but no [`Identity`].
 async fn stored_license(
     conn: &mut SqliteConnection,
     config: &Config,
@@ -362,6 +356,38 @@ pub async fn accept(
     Ok(Accept::Joined { team, name })
 }
 
+/// What became of one invited address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invited {
+    pub email: String,
+    /// `invited`, `renewed`, `member` (already in the team) or `license_required`.
+    pub status: &'static str,
+    /// Set for `invited` and `renewed`.
+    pub sent: Option<SentInvitation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentInvitation {
+    pub id: String,
+    pub expires_at: i64,
+    /// Without mail delivery: the link, for the inviter to pass on. It is never shown again.
+    pub link: Option<String>,
+}
+
+impl Invited {
+    fn json(&self) -> Value {
+        let mut out = json!({ "email": self.email, "status": self.status });
+        if let Some(sent) = &self.sent {
+            out["id"] = json!(sent.id);
+            out["expiresAt"] = json!(sent.expires_at);
+            if let Some(link) = &sent.link {
+                out["link"] = json!(link);
+            }
+        }
+        out
+    }
+}
+
 /// Renews token and deadline of an open invitation or creates it; sends the mail or
 /// returns the link (without mail delivery).
 async fn send_invitation(
@@ -372,13 +398,12 @@ async fn send_invitation(
     email: &str,
     role: Role,
     lang: &str,
-) -> ApiResult<Value> {
+) -> ApiResult<Invited> {
     let (id, status, token, expires_at) =
         upsert_invitation(&identity.db, &inviter.id, team, email, role, lang).await?;
     let link = identity.url(&format!("/invite/{token}"));
-    let mut out = json!({ "id": id, "email": email, "status": status, "expiresAt": expires_at });
-    if identity.links_to_admin() {
-        out["link"] = Value::String(link);
+    let link = if identity.links_to_admin() {
+        Some(link)
     } else {
         identity.mailer.send(
             email,
@@ -390,8 +415,17 @@ async fn send_invitation(
                 days: 7,
             },
         );
-    }
-    Ok(out)
+        None
+    };
+    Ok(Invited {
+        email: email.to_owned(),
+        status,
+        sent: Some(SentInvitation {
+            id,
+            expires_at,
+            link,
+        }),
+    })
 }
 
 /// Renews or creates an open invitation: (id, status, token, expiry). The token appears only in
@@ -597,7 +631,7 @@ pub async fn cli_teams(db: &Db) -> Result<Vec<TeamLine>, String> {
         .collect())
 }
 
-fn can_manage(actor: Role, target: Role) -> bool {
+pub(super) fn can_manage(actor: Role, target: Role) -> bool {
     actor.rank() > target.rank()
 }
 
@@ -615,6 +649,342 @@ pub(crate) async fn withdraw_invitations_by(
         .execute(tx)
         .await?;
     Ok(())
+}
+
+/// A member as the other members see them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberView {
+    pub id: String,
+    pub email: String,
+    pub role: Role,
+    pub joined_at: i64,
+}
+
+/// An open invitation, for those who may manage invitations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvitationView {
+    pub id: String,
+    pub email: String,
+    pub role: Role,
+    pub expires_at: i64,
+    pub sent_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamDetail {
+    pub name: String,
+    /// The role of the person asking.
+    pub role: Role,
+    pub members: Vec<MemberView>,
+    /// Empty for plain members.
+    pub invitations: Vec<InvitationView>,
+    pub seats: Seats,
+    pub plan: String,
+}
+
+/// Service: a team with its members, for a member of it.
+pub async fn detail(identity: &Identity, user: &User, team: &str) -> ApiResult<TeamDetail> {
+    let role = require_member(identity, team, user).await?;
+    let mut conn = identity.db.acquire().await?;
+    let (name, owner): (String, String) =
+        sqlx::query_as("SELECT name, owner_id FROM teams WHERE id = ?")
+            .bind(team)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(ApiError::NOT_FOUND)?;
+    let members: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT u.id, u.email, m.role, m.joined_at FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, m.joined_at, u.id",
+    )
+    .bind(team)
+    .fetch_all(&mut *conn)
+    .await?;
+    let invitations: Vec<(String, String, String, i64, i64)> = if role.rank() >= Role::Admin.rank()
+    {
+        sqlx::query_as(
+            "SELECT id, email, role, expires_at, sent_count FROM invitations WHERE team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL ORDER BY created_at",
+        )
+        .bind(team)
+        .fetch_all(&mut *conn)
+        .await?
+    } else {
+        Vec::new()
+    };
+    let (seats, lic) = seats(&mut conn, identity, &owner).await?;
+    let known = |role: &str| Role::parse(role).ok_or(ApiError::INTERNAL);
+    Ok(TeamDetail {
+        name,
+        role,
+        members: members
+            .into_iter()
+            .map(|(id, email, role, joined_at)| {
+                Ok(MemberView {
+                    id,
+                    email,
+                    role: known(&role)?,
+                    joined_at,
+                })
+            })
+            .collect::<ApiResult<_>>()?,
+        invitations: invitations
+            .into_iter()
+            .map(|(id, email, role, expires_at, sent_count)| {
+                Ok(InvitationView {
+                    id,
+                    email,
+                    role: known(&role)?,
+                    expires_at,
+                    sent_count,
+                })
+            })
+            .collect::<ApiResult<_>>()?,
+        seats,
+        plan: lic
+            .as_ref()
+            .filter(|l| l.active(now_s()))
+            .map_or("free", |l| l.plan.as_str())
+            .to_owned(),
+    })
+}
+
+/// Service: changes the role of `target`; only by someone ranked above both roles.
+pub async fn change_role(
+    identity: &Identity,
+    user: &User,
+    team: &str,
+    target: &str,
+    role: &str,
+) -> ApiResult<()> {
+    let new = Role::parse(role)
+        .filter(|r| *r != Role::Owner)
+        .ok_or(ApiError::INVALID)?;
+    let mut tx = begin_write(&identity.db).await?;
+    let actor = role_of(&mut tx, team, &user.id)
+        .await?
+        .ok_or(ApiError::NOT_FOUND)?;
+    let current = role_of(&mut tx, team, target)
+        .await?
+        .ok_or(ApiError::NOT_FOUND)?;
+    if !can_manage(actor, current) || new.rank() >= actor.rank() {
+        return Err(ApiError::FORBIDDEN);
+    }
+    sqlx::query("UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ?")
+        .bind(new.as_str())
+        .bind(team)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    if new.rank() < Role::Admin.rank() {
+        withdraw_invitations_by(&mut tx, team, target).await?;
+    }
+    let relay = identity.relay().cloned();
+    let (team, target) = (team.to_owned(), target.to_owned());
+    to_the_end(async move {
+        tx.commit().await?;
+        if let Some(relay) = relay {
+            relay
+                .apply_role(&team, &target, new, crate::util::now_ms())
+                .await?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Service: removes `target` from the team; one's own account leaves (everyone but the owner).
+pub async fn remove(identity: &Identity, user: &User, team: &str, target: &str) -> ApiResult<()> {
+    let mut tx = begin_write(&identity.db).await?;
+    let actor = role_of(&mut tx, team, &user.id)
+        .await?
+        .ok_or(ApiError::NOT_FOUND)?;
+    let current = role_of(&mut tx, team, target)
+        .await?
+        .ok_or(ApiError::NOT_FOUND)?;
+    let leaving = target == user.id;
+    if (leaving && actor == Role::Owner) || (!leaving && !can_manage(actor, current)) {
+        return Err(ApiError::FORBIDDEN);
+    }
+    sqlx::query("DELETE FROM team_members WHERE team_id = ? AND user_id = ?")
+        .bind(team)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    withdraw_invitations_by(&mut tx, team, target).await?;
+    let relay = identity.relay().cloned();
+    let (team, target) = (team.to_owned(), target.to_owned());
+    to_the_end(async move {
+        tx.commit().await?;
+        if let Some(relay) = relay {
+            relay.remove_member(&team, &target).await?;
+        }
+        tracing::info!(leaving, "member removed");
+        Ok(())
+    })
+    .await
+}
+
+/// Service: invites up to [`MAX_INVITES_PER_REQUEST`] addresses with one role. Nobody is
+/// invited when one of the addresses is unusable or not the inviter's to change.
+pub async fn invite_people(
+    identity: &Identity,
+    user: &User,
+    team: &str,
+    raw_emails: &[String],
+    role: &str,
+    lang: &str,
+) -> ApiResult<Vec<Invited>> {
+    let actor = require_member(identity, team, user).await?;
+    let role = Role::parse(role)
+        .filter(|r| *r != Role::Owner)
+        .ok_or(ApiError::INVALID)?;
+    if actor.rank() < Role::Admin.rank() || role.rank() >= actor.rank() {
+        return Err(ApiError::FORBIDDEN);
+    }
+    if raw_emails.is_empty() || raw_emails.len() > MAX_INVITES_PER_REQUEST {
+        return Err(ApiError::INVALID);
+    }
+    let mut emails: Vec<String> = Vec::new();
+    for raw in raw_emails {
+        let email = normalize_email(raw).ok_or(ApiError::INVALID)?;
+        if !emails.contains(&email) {
+            emails.push(email);
+        }
+    }
+    // An open invitation someone of a higher rank sent is theirs to change: renewing it here
+    // would lower its role, void the link already mailed and move it to this inviter.
+    for email in &emails {
+        let open: Option<String> = sqlx::query_scalar("SELECT role FROM invitations WHERE team_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL")
+            .bind(team)
+            .bind(email)
+            .fetch_optional(&identity.db)
+            .await?;
+        if let Some(open) = open {
+            if Role::parse(&open).is_none_or(|open| open.rank() >= actor.rank()) {
+                return Err(ApiError::FORBIDDEN);
+            }
+        }
+    }
+    // Each address counts separately (otherwise 20 mails per request for a single hit).
+    let now = now_s();
+    for _ in &emails {
+        if !identity.limiter.hit("invite", &user.id, INVITE_RULE, now) {
+            return Err(ApiError::RATE_LIMITED);
+        }
+    }
+    let (name, owner): (String, String) =
+        sqlx::query_as("SELECT name, owner_id FROM teams WHERE id = ?")
+            .bind(team)
+            .fetch_one(&identity.db)
+            .await?;
+    let need_license = {
+        let mut conn = identity.db.acquire().await?;
+        invitations_need_license(&mut conn, &identity.config, &owner).await?
+    };
+    let refused = |email: String, status| Invited {
+        email,
+        status,
+        sent: None,
+    };
+    let mut results = Vec::new();
+    for email in emails {
+        let member: Option<i64> = sqlx::query_scalar("SELECT 1 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? AND u.email = ?")
+            .bind(team)
+            .bind(&email)
+            .fetch_optional(&identity.db)
+            .await?;
+        if member.is_some() {
+            results.push(refused(email, "member"));
+            continue;
+        }
+        let holds_seat = if need_license {
+            let mut conn = identity.db.acquire().await?;
+            holds_seat_by_email(&mut conn, &owner, &email).await?
+        } else {
+            true
+        };
+        if !holds_seat {
+            tracing::info!("invitation refused: the team's owner has no active license");
+            results.push(refused(email, "license_required"));
+            continue;
+        }
+        results.push(send_invitation(identity, user, team, &name, &email, role, lang).await?);
+    }
+    Ok(results)
+}
+
+/// Service: renews an open invitation below one's own rank with a new link and deadline.
+pub async fn resend_invitation(
+    identity: &Identity,
+    user: &User,
+    team: &str,
+    invitation: &str,
+) -> ApiResult<Invited> {
+    let actor = require_member(identity, team, user).await?;
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT email, role, lang FROM invitations WHERE id = ? AND team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(invitation)
+    .bind(team)
+    .fetch_optional(&identity.db)
+    .await?;
+    let (email, role, lang) = row.ok_or(ApiError::NOT_FOUND)?;
+    let role = Role::parse(&role).ok_or(ApiError::INTERNAL)?;
+    if actor.rank() < Role::Admin.rank() || role.rank() >= actor.rank() {
+        return Err(ApiError::FORBIDDEN);
+    }
+    if !identity
+        .limiter
+        .hit("invite", &user.id, INVITE_RULE, now_s())
+    {
+        return Err(ApiError::RATE_LIMITED);
+    }
+    let name: String = sqlx::query_scalar("SELECT name FROM teams WHERE id = ?")
+        .bind(team)
+        .fetch_one(&identity.db)
+        .await?;
+    send_invitation(
+        identity,
+        user,
+        team,
+        &name,
+        &email,
+        role,
+        mail_lang(Some(&lang), &identity.config),
+    )
+    .await
+}
+
+/// Service: withdraws an open invitation below one's own rank.
+pub async fn revoke_invitation(
+    identity: &Identity,
+    user: &User,
+    team: &str,
+    invitation: &str,
+) -> ApiResult<()> {
+    let actor = require_member(identity, team, user).await?;
+    if actor.rank() < Role::Admin.rank() {
+        return Err(ApiError::FORBIDDEN);
+    }
+    // Same rule as for resending: only an invitation below one's own rank.
+    let role: Option<String> = sqlx::query_scalar("SELECT role FROM invitations WHERE id = ? AND team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL")
+        .bind(invitation)
+        .bind(team)
+        .fetch_optional(&identity.db)
+        .await?;
+    let role = role.ok_or(ApiError::NOT_FOUND)?;
+    if Role::parse(&role).is_none_or(|role| role.rank() >= actor.rank()) {
+        return Err(ApiError::FORBIDDEN);
+    }
+    let done = sqlx::query("UPDATE invitations SET revoked_at = ? WHERE id = ? AND team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL")
+        .bind(now_s())
+        .bind(invitation)
+        .bind(team)
+        .execute(&identity.db)
+        .await?;
+    if done.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(ApiError::NOT_FOUND)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -661,40 +1031,15 @@ pub async fn team_detail(
 ) -> ApiResult<Json<Value>> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    let role = require_member(identity, &team, &user).await?;
-    let mut conn = identity.db.acquire().await?;
-    let (name, owner): (String, String) =
-        sqlx::query_as("SELECT name, owner_id FROM teams WHERE id = ?")
-            .bind(&team)
-            .fetch_one(&mut *conn)
-            .await?;
-    let members: Vec<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT u.id, u.email, m.role, m.joined_at FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? ORDER BY m.joined_at",
-    )
-    .bind(&team)
-    .fetch_all(&mut *conn)
-    .await?;
-    let invitations: Vec<Value> = if role.rank() >= Role::Admin.rank() {
-        let rows: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
-            "SELECT id, email, role, expires_at, sent_count FROM invitations WHERE team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL ORDER BY created_at",
-        )
-        .bind(&team)
-        .fetch_all(&mut *conn)
-        .await?;
-        rows.into_iter()
-            .map(|(id, email, role, exp, sent)| json!({ "id": id, "email": email, "role": role, "expiresAt": exp, "expired": exp <= now_s(), "sentCount": sent }))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let (seats, lic) = seats(&mut conn, identity, &owner).await?;
+    let found = detail(identity, &user, &team).await?;
+    let now = now_s();
     Ok(Json(json!({
         "id": team,
-        "name": name,
-        "role": role.as_str(),
-        "members": members.into_iter().map(|(id, email, role, joined)| json!({ "id": id, "email": email, "role": role, "joinedAt": joined })).collect::<Vec<_>>(),
-        "invitations": invitations,
-        "seats": { "limit": seats.limit, "used": seats.used, "plan": lic.as_ref().filter(|l| l.active(now_s())).map_or("free", |l| l.plan.as_str()) },
+        "name": found.name,
+        "role": found.role.as_str(),
+        "members": found.members.iter().map(|m| json!({ "id": m.id, "email": m.email, "role": m.role.as_str(), "joinedAt": m.joined_at })).collect::<Vec<_>>(),
+        "invitations": found.invitations.iter().map(|i| json!({ "id": i.id, "email": i.email, "role": i.role.as_str(), "expiresAt": i.expires_at, "expired": i.expires_at <= now, "sentCount": i.sent_count })).collect::<Vec<_>>(),
+        "seats": { "limit": found.seats.limit, "used": found.seats.used, "plan": found.plan },
     })))
 }
 
@@ -747,39 +1092,8 @@ pub async fn set_role(
 ) -> ApiResult<StatusCode> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    let new = Role::parse(&body.role)
-        .filter(|r| *r != Role::Owner)
-        .ok_or(ApiError::INVALID)?;
-    let mut tx = begin_write(&identity.db).await?;
-    let actor = role_of(&mut tx, &team, &user.id)
-        .await?
-        .ok_or(ApiError::NOT_FOUND)?;
-    let current = role_of(&mut tx, &team, &target)
-        .await?
-        .ok_or(ApiError::NOT_FOUND)?;
-    if !can_manage(actor, current) || new.rank() >= actor.rank() {
-        return Err(ApiError::FORBIDDEN);
-    }
-    sqlx::query("UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ?")
-        .bind(new.as_str())
-        .bind(&team)
-        .bind(&target)
-        .execute(&mut *tx)
-        .await?;
-    if new.rank() < Role::Admin.rank() {
-        withdraw_invitations_by(&mut tx, &team, &target).await?;
-    }
-    let relay = identity.relay().cloned();
-    to_the_end(async move {
-        tx.commit().await?;
-        if let Some(relay) = relay {
-            relay
-                .apply_role(&team, &target, new, crate::util::now_ms())
-                .await?;
-        }
-        Ok(StatusCode::NO_CONTENT)
-    })
-    .await
+    change_role(identity, &user, &team, &target, &body.role).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn remove_member(
@@ -789,33 +1103,8 @@ pub async fn remove_member(
 ) -> ApiResult<StatusCode> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    let mut tx = begin_write(&identity.db).await?;
-    let actor = role_of(&mut tx, &team, &user.id)
-        .await?
-        .ok_or(ApiError::NOT_FOUND)?;
-    let current = role_of(&mut tx, &team, &target)
-        .await?
-        .ok_or(ApiError::NOT_FOUND)?;
-    let leaving = target == user.id;
-    if (leaving && actor == Role::Owner) || (!leaving && !can_manage(actor, current)) {
-        return Err(ApiError::FORBIDDEN);
-    }
-    sqlx::query("DELETE FROM team_members WHERE team_id = ? AND user_id = ?")
-        .bind(&team)
-        .bind(&target)
-        .execute(&mut *tx)
-        .await?;
-    withdraw_invitations_by(&mut tx, &team, &target).await?;
-    let relay = identity.relay().cloned();
-    to_the_end(async move {
-        tx.commit().await?;
-        if let Some(relay) = relay {
-            relay.remove_member(&team, &target).await?;
-        }
-        tracing::info!(leaving, "member removed");
-        Ok(StatusCode::NO_CONTENT)
-    })
-    .await
+    remove(identity, &user, &team, &target).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]
@@ -833,83 +1122,15 @@ pub async fn invite(
 ) -> ApiResult<Json<Value>> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    let actor = require_member(identity, &team, &user).await?;
-    let role = Role::parse(&body.role)
-        .filter(|r| *r != Role::Owner)
-        .ok_or(ApiError::INVALID)?;
-    if actor.rank() < Role::Admin.rank() || role.rank() >= actor.rank() {
-        return Err(ApiError::FORBIDDEN);
-    }
-    if body.emails.is_empty() || body.emails.len() > MAX_INVITES_PER_REQUEST {
-        return Err(ApiError::INVALID);
-    }
-    let mut emails: Vec<String> = Vec::new();
-    for raw in &body.emails {
-        let email = normalize_email(raw).ok_or(ApiError::INVALID)?;
-        if !emails.contains(&email) {
-            emails.push(email);
-        }
-    }
-    // An open invitation someone of a higher rank sent is theirs to change: renewing it here
-    // would lower its role, void the link already mailed and move it to this inviter.
-    for email in &emails {
-        let open: Option<String> = sqlx::query_scalar("SELECT role FROM invitations WHERE team_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL")
-            .bind(&team)
-            .bind(email)
-            .fetch_optional(&identity.db)
-            .await?;
-        if let Some(open) = open {
-            if Role::parse(&open).is_none_or(|open| open.rank() >= actor.rank()) {
-                return Err(ApiError::FORBIDDEN);
-            }
-        }
-    }
-    // Each address counts separately (otherwise 20 mails per request for a single hit).
-    let now = now_s();
-    for _ in &emails {
-        if !identity.limiter.hit("invite", &user.id, INVITE_RULE, now) {
-            return Err(ApiError::RATE_LIMITED);
-        }
-    }
     let lang = pick(
         body.lang.as_deref(),
         headers.get("accept-language").and_then(|v| v.to_str().ok()),
         &identity.config.default_lang,
     );
-    let (name, owner): (String, String) =
-        sqlx::query_as("SELECT name, owner_id FROM teams WHERE id = ?")
-            .bind(&team)
-            .fetch_one(&identity.db)
-            .await?;
-    let need_license = {
-        let mut conn = identity.db.acquire().await?;
-        invitations_need_license(&mut conn, &identity.config, &owner).await?
-    };
-    let mut results = Vec::new();
-    for email in emails {
-        let member: Option<i64> = sqlx::query_scalar("SELECT 1 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? AND u.email = ?")
-            .bind(&team)
-            .bind(&email)
-            .fetch_optional(&identity.db)
-            .await?;
-        if member.is_some() {
-            results.push(json!({ "email": email, "status": "member" }));
-            continue;
-        }
-        let holds_seat = if need_license {
-            let mut conn = identity.db.acquire().await?;
-            holds_seat_by_email(&mut conn, &owner, &email).await?
-        } else {
-            true
-        };
-        if !holds_seat {
-            tracing::info!("invitation refused: the team's owner has no active license");
-            results.push(json!({ "email": email, "status": "license_required" }));
-            continue;
-        }
-        results.push(send_invitation(identity, &user, &team, &name, &email, role, lang).await?);
-    }
-    Ok(Json(json!({ "invitations": results })))
+    let invited = invite_people(identity, &user, &team, &body.emails, &body.role, lang).await?;
+    Ok(Json(
+        json!({ "invitations": invited.iter().map(Invited::json).collect::<Vec<_>>() }),
+    ))
 }
 
 pub async fn resend(
@@ -919,40 +1140,10 @@ pub async fn resend(
 ) -> ApiResult<Json<Value>> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    let actor = require_member(identity, &team, &user).await?;
-    let row: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT email, role, lang FROM invitations WHERE id = ? AND team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL",
-    )
-    .bind(&invitation)
-    .bind(&team)
-    .fetch_optional(&identity.db)
-    .await?;
-    let (email, role, lang) = row.ok_or(ApiError::NOT_FOUND)?;
-    let role = Role::parse(&role).ok_or(ApiError::INTERNAL)?;
-    if actor.rank() < Role::Admin.rank() || role.rank() >= actor.rank() {
-        return Err(ApiError::FORBIDDEN);
-    }
-    if !identity
-        .limiter
-        .hit("invite", &user.id, INVITE_RULE, now_s())
-    {
-        return Err(ApiError::RATE_LIMITED);
-    }
-    let name: String = sqlx::query_scalar("SELECT name FROM teams WHERE id = ?")
-        .bind(&team)
-        .fetch_one(&identity.db)
-        .await?;
     Ok(Json(
-        send_invitation(
-            identity,
-            &user,
-            &team,
-            &name,
-            &email,
-            role,
-            mail_lang(Some(&lang), &identity.config),
-        )
-        .await?,
+        resend_invitation(identity, &user, &team, &invitation)
+            .await?
+            .json(),
     ))
 }
 
@@ -963,31 +1154,8 @@ pub async fn revoke(
 ) -> ApiResult<StatusCode> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    let actor = require_member(identity, &team, &user).await?;
-    if actor.rank() < Role::Admin.rank() {
-        return Err(ApiError::FORBIDDEN);
-    }
-    // Same rule as for resending: only an invitation below one's own rank.
-    let role: Option<String> = sqlx::query_scalar("SELECT role FROM invitations WHERE id = ? AND team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL")
-        .bind(&invitation)
-        .bind(&team)
-        .fetch_optional(&identity.db)
-        .await?;
-    let role = role.ok_or(ApiError::NOT_FOUND)?;
-    if Role::parse(&role).is_none_or(|role| role.rank() >= actor.rank()) {
-        return Err(ApiError::FORBIDDEN);
-    }
-    let done = sqlx::query("UPDATE invitations SET revoked_at = ? WHERE id = ? AND team_id = ? AND accepted_at IS NULL AND revoked_at IS NULL")
-        .bind(now_s())
-        .bind(&invitation)
-        .bind(&team)
-        .execute(&identity.db)
-        .await?;
-    if done.rows_affected() == 1 {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::NOT_FOUND)
-    }
+    revoke_invitation(identity, &user, &team, &invitation).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1036,15 +1204,9 @@ pub async fn invite_page(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = view(&headers, &identity.config);
     let Ok(Some((email, team))) = invitation_preview(identity, &token).await else {
-        return message(
-            lang,
-            s.page_invite_button,
-            s.page_link_invalid,
-            "error",
-            StatusCode::NOT_FOUND,
-        );
+        return no_invitation(ui, s);
     };
     let csrf = match browser_user(identity, &headers).await {
         Ok(Some(user)) => hidden("csrf", &csrf_token(&identity.config, &user.session_id)),
@@ -1060,7 +1222,44 @@ pub async fn invite_page(
         token = escape(&token),
         button = escape(s.page_invite_button),
     );
-    page(lang, s.page_invite_button, &body, StatusCode::OK)
+    page(ui, s.page_invite_button, &body, StatusCode::OK)
+}
+
+/// The link opens no invitation (any more): a new one only comes from whoever sent it.
+fn no_invitation(ui: pages::Ui<'_>, s: &Strings) -> Response {
+    let body = format!(
+        r#"<h1>{}</h1><p class="error">{}</p><p>{}</p>"#,
+        escape(s.page_invite_button),
+        escape(s.page_link_invalid),
+        escape(s.page_invite_ask),
+    );
+    page(ui, s.page_invite_button, &body, StatusCode::NOT_FOUND)
+}
+
+/// After joining: what is left to do until Hangar shows the team.
+fn joined_page(
+    identity: &Identity,
+    ui: pages::Ui<'_>,
+    s: &Strings,
+    team: &str,
+    email: &str,
+) -> Response {
+    let body = format!(
+        r#"<h1>{title}</h1><p class="ok" role="status">{done}</p><h2>{next}</h2><ol class="steps"><li><p>{download}</p><p><a class="button secondary" href="{DOWNLOAD_URL}" rel="noopener">{button}</a></p></li><li><p>{address}</p><p class="address" dir="ltr">{url}/api/v1</p></li><li><p>{sign_in}</p></li></ol><p><a href="{TEAMS_PAGE}">{teams}</a></p>"#,
+        title = escape(s.page_invite_button),
+        done = escape(&fill(
+            s.page_invite_done,
+            &[("team", team), ("email", email)]
+        )),
+        next = escape(s.page_next_title),
+        download = escape(s.page_next_download),
+        button = escape(DOWNLOAD_HOST),
+        address = escape(s.page_next_address),
+        url = escape(&identity.config.public_url),
+        sign_in = escape(&fill(s.page_next_sign_in, &[("email", email)])),
+        teams = escape(s.page_teams_title),
+    );
+    page(ui, s.page_invite_button, &body, StatusCode::OK)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1081,11 +1280,11 @@ pub async fn invite_accept_page(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = t(&headers, &identity.config);
     let title = s.page_invite_button;
     if !same_origin(&headers, &identity.config) {
         return message(
-            lang,
+            ui,
             title,
             s.page_link_invalid,
             "error",
@@ -1093,20 +1292,14 @@ pub async fn invite_accept_page(
         );
     }
     let Ok(Some((email, _))) = invitation_preview(identity, &token).await else {
-        return message(
-            lang,
-            title,
-            s.page_link_invalid,
-            "error",
-            StatusCode::NOT_FOUND,
-        );
+        return no_invitation(ui, s);
     };
     let mut new_account = false;
     let user = match browser_user(identity, &headers).await {
         Ok(Some(user)) => {
             if !csrf_ok(&identity.config, &user.session_id, form.csrf.as_deref()) {
                 return message(
-                    lang,
+                    ui,
                     title,
                     s.page_link_invalid,
                     "error",
@@ -1123,7 +1316,7 @@ pub async fn invite_accept_page(
                     .await;
             match existing {
                 Ok(Some(_)) => {
-                    let mut response = super::auth::sign_in_page(identity, lang, title, "/device");
+                    let mut response = super::auth::sign_in_page(identity, ui, title, "/device");
                     *response.status_mut() = StatusCode::FORBIDDEN;
                     return response;
                 }
@@ -1141,7 +1334,7 @@ pub async fn invite_accept_page(
                 if before.is_some() {
                     return Ok(None);
                 }
-                let id = find_or_create_user(&mut tx, &email, lang, now_s()).await?;
+                let id = find_or_create_user(&mut tx, &email, ui.lang, now_s()).await?;
                 // Without mail the inviter holds this link: the account counts as unproven
                 // until its first real sign-in, which ends every session started before.
                 if identity.links_to_admin() {
@@ -1160,7 +1353,7 @@ pub async fn invite_accept_page(
                     (id, email.clone())
                 }
                 Ok(None) => {
-                    let mut response = super::auth::sign_in_page(identity, lang, title, "/device");
+                    let mut response = super::auth::sign_in_page(identity, ui, title, "/device");
                     *response.status_mut() = StatusCode::FORBIDDEN;
                     return response;
                 }
@@ -1186,41 +1379,29 @@ pub async fn invite_accept_page(
         }
     }
     let mut response = match outcome {
-        Ok(Accept::Joined { name, .. }) => message(
-            lang,
-            title,
-            &fill(s.page_invite_done, &[("team", &name), ("email", &user.1)]),
-            "ok",
-            StatusCode::OK,
-        ),
-        Ok(Accept::SeatsFull) => message(
-            lang,
-            title,
-            s.page_seats_full,
-            "error",
-            StatusCode::CONFLICT,
-        ),
+        Ok(Accept::Joined { name, .. }) => joined_page(identity, ui, s, &name, &user.1),
+        Ok(Accept::SeatsFull) => {
+            message(ui, title, s.page_seats_full, "error", StatusCode::CONFLICT)
+        }
         Ok(Accept::LicenseRequired) => message(
-            lang,
+            ui,
             title,
             s.page_license_required,
             "error",
             StatusCode::CONFLICT,
         ),
-        Ok(Accept::WrongAccount) => message(
-            lang,
+        Ok(Accept::WrongAccount) => page(
+            ui,
             title,
-            s.page_wrong_account,
-            "error",
+            &format!(
+                r#"<h1>{}</h1><p class="error">{}</p><form method="post" action="/auth/logout"><button class="secondary" type="submit">{}</button></form>"#,
+                escape(title),
+                escape(s.page_wrong_account),
+                escape(s.nav_sign_out),
+            ),
             StatusCode::FORBIDDEN,
         ),
-        Ok(Accept::Invalid) => message(
-            lang,
-            title,
-            s.page_link_invalid,
-            "error",
-            StatusCode::NOT_FOUND,
-        ),
+        Ok(Accept::Invalid) => no_invitation(ui, s),
         Err(error) => error.into_response(),
     };
     if let Some(token) = cookie {
@@ -1235,41 +1416,20 @@ pub async fn invite_accept_page(
 // ---------------------------------------------------------------------------------------------
 // License
 
-fn license_json(lic: Option<&LicenseClaims>) -> Value {
-    let now = now_s();
-    match lic {
-        Some(l) => json!({
-            "plan": l.plan, "seats": l.seats, "features": l.features, "expiresAt": l.exp,
-            "active": l.active(now), "effectiveSeats": l.effective_seats(now), "licenseId": l.lid,
-        }),
-        None => json!({ "plan": "free", "effectiveSeats": FREE_SEATS, "active": false }),
-    }
-}
-
-pub async fn license_get(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<Json<Value>> {
-    let identity = identity(&state)?;
-    let user = authenticate(identity, &headers).await?;
+/// Service: the account's own license, if stored and valid with the configured keys (it may have
+/// expired).
+pub async fn own_license(identity: &Identity, user: &User) -> ApiResult<Option<LicenseClaims>> {
     let mut conn = identity.db.acquire().await?;
-    Ok(Json(license_json(
-        license_of(&mut conn, identity, &user.id).await?.as_ref(),
-    )))
+    Ok(stored_license(&mut conn, &identity.config, &user.id).await?)
 }
 
-#[derive(Debug, Deserialize)]
-pub struct LicenseBody {
-    document: String,
-}
-
-pub async fn license_put(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<LicenseBody>,
-) -> ApiResult<Json<Value>> {
-    let identity = identity(&state)?;
-    let user = authenticate(identity, &headers).await?;
+/// Service: verifies a license document and stores it for the account it names, which must be
+/// the signed-in one.
+pub async fn put_license(
+    identity: &Identity,
+    user: &User,
+    document: &str,
+) -> ApiResult<LicenseClaims> {
     if !identity.limiter.hit(
         "license",
         &user.id,
@@ -1287,9 +1447,9 @@ pub async fn license_put(
             "no_license_keys",
         ));
     }
-    let document = body.document.trim().to_owned();
+    let document = document.trim();
     let claims = license::verify(
-        &document,
+        document,
         &identity.config.license_keys,
         &identity.config.license_revoked,
     )
@@ -1310,13 +1470,60 @@ pub async fn license_put(
         ));
     }
     let mut tx = begin_write(&identity.db).await?;
-    match store_license(&mut tx, &user.id, &claims.lid, claims.iat, &document).await? {
+    match store_license(&mut tx, &user.id, &claims.lid, claims.iat, document).await? {
         Stored::Yes => {}
         Stored::InUse => return Err(conflict("license_in_use")),
         Stored::Outdated => return Err(conflict("license_outdated")),
     }
     tx.commit().await?;
     tracing::info!(seats = claims.seats, "license stored");
+    Ok(claims)
+}
+
+/// Service: removes the account's license. Nobody loses a seat by it.
+pub async fn drop_license(identity: &Identity, user: &User) -> ApiResult<()> {
+    sqlx::query("DELETE FROM licenses WHERE user_id = ?")
+        .bind(&user.id)
+        .execute(&identity.db)
+        .await?;
+    Ok(())
+}
+
+fn license_json(lic: Option<&LicenseClaims>) -> Value {
+    let now = now_s();
+    match lic {
+        Some(l) => json!({
+            "plan": l.plan, "seats": l.seats, "features": l.features, "expiresAt": l.exp,
+            "active": l.active(now), "effectiveSeats": l.effective_seats(now), "licenseId": l.lid,
+        }),
+        None => json!({ "plan": "free", "effectiveSeats": FREE_SEATS, "active": false }),
+    }
+}
+
+pub async fn license_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let identity = identity(&state)?;
+    let user = authenticate(identity, &headers).await?;
+    Ok(Json(license_json(
+        own_license(identity, &user).await?.as_ref(),
+    )))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LicenseBody {
+    document: String,
+}
+
+pub async fn license_put(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<LicenseBody>,
+) -> ApiResult<Json<Value>> {
+    let identity = identity(&state)?;
+    let user = authenticate(identity, &headers).await?;
+    let claims = put_license(identity, &user, &body.document).await?;
     Ok(Json(license_json(Some(&claims))))
 }
 
@@ -1429,10 +1636,7 @@ pub async fn license_delete(
 ) -> ApiResult<StatusCode> {
     let identity = identity(&state)?;
     let user = authenticate(identity, &headers).await?;
-    sqlx::query("DELETE FROM licenses WHERE user_id = ?")
-        .bind(&user.id)
-        .execute(&identity.db)
-        .await?;
+    drop_license(identity, &user).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -148,6 +148,19 @@ pub struct Config {
     pub mail_from: String,
     pub smtp: Option<SmtpConfig>,
     pub default_lang: String,
+    /// `SERVER_NAME`: shown on the browser pages instead of "Hangar Server".
+    pub server_name: Option<String>,
+    /// `ADMIN_EMAILS`: normalized addresses of the people who run the server and may see the
+    /// page `/status`.
+    pub admin_emails: Vec<String>,
+    /// Where the automatic backups go; default `backups` in the data directory.
+    pub backup_dir: PathBuf,
+    /// Hours between two automatic backups; 0 = off.
+    pub backup_interval_h: u64,
+    /// How many automatic backups are kept (at least one).
+    pub backup_keep: usize,
+    /// `UPDATE_CHECK`: ask GitHub once a day for the newest release (self-hosting only).
+    pub update_check: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -296,6 +309,16 @@ pub fn plain_http_warning(public_url: &str) -> Option<String> {
     })
 }
 
+/// Name of the backup directory inside the data directory, unless `BACKUP_DIR` is set.
+pub const DEFAULT_BACKUP_DIR: &str = "backups";
+
+/// `SERVER_NAME`: visible characters only, at most 40.
+pub fn clean_server_name(raw: &str) -> Option<String> {
+    let name: String = raw.chars().filter(|c| crate::util::visible(*c)).collect();
+    let name = name.trim().to_owned();
+    (!name.is_empty() && name.chars().count() <= 40).then_some(name)
+}
+
 /// Content of cgroup v2 `memory.max`: bytes, or `max` for no limit.
 pub fn parse_memory_max(text: &str) -> Option<u64> {
     text.trim().parse().ok()
@@ -421,7 +444,48 @@ impl Config {
             }
         };
         let database_url = format!("sqlite://{}", data_dir.join("hangar-team.db").display());
+        let server_name = match var("SERVER_NAME") {
+            None => None,
+            Some(name) => {
+                Some(clean_server_name(&name).ok_or(ConfigError::Invalid("SERVER_NAME", name))?)
+            }
+        };
+        let mut admin_emails = Vec::new();
+        for raw in var("ADMIN_EMAILS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+        {
+            admin_emails.push(
+                crate::util::normalize_email(raw)
+                    .ok_or_else(|| ConfigError::Invalid("ADMIN_EMAILS", raw.into()))?,
+            );
+        }
+        // On by default only for self-hosting: the official service has its own backups.
+        let backup_interval_h = number(
+            "BACKUP_INTERVAL_HOURS",
+            if identity == IdentityMode::Local {
+                24
+            } else {
+                0
+            },
+        )?;
+        let backup_keep = number("BACKUP_KEEP", 7)?;
+        if backup_keep == 0 {
+            return Err(ConfigError::Invalid(
+                "BACKUP_KEEP",
+                "at least 1; BACKUP_INTERVAL_HOURS=0 turns automatic backups off".into(),
+            ));
+        }
         Ok(Config {
+            server_name,
+            admin_emails,
+            backup_dir: var("BACKUP_DIR")
+                .map_or_else(|| data_dir.join(DEFAULT_BACKUP_DIR), PathBuf::from),
+            backup_interval_h,
+            backup_keep,
+            update_check: flag("UPDATE_CHECK", true)?,
             bind,
             data_dir,
             database_url,
@@ -480,6 +544,12 @@ impl Config {
             std::env::temp_dir().join(format!("hangar-team-test-{}", crate::util::random_id()));
         let database_url = format!("sqlite://{}", data_dir.join("hangar-team.db").display());
         Config {
+            server_name: None,
+            admin_emails: Vec::new(),
+            backup_dir: data_dir.join(DEFAULT_BACKUP_DIR),
+            backup_interval_h: 0,
+            backup_keep: 7,
+            update_check: false,
             bind: SocketAddr::from(([127, 0, 0, 1], 0)),
             data_dir,
             database_url,
@@ -519,6 +589,11 @@ impl Config {
             smtp: None,
             default_lang: "en".into(),
         }
+    }
+
+    /// Whether the address belongs to someone who runs the server (`ADMIN_EMAILS`).
+    pub fn is_operator(&self, email: &str) -> bool {
+        self.admin_emails.iter().any(|admin| admin == email)
     }
 
     pub fn is_https(&self) -> bool {

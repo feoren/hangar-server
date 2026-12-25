@@ -24,6 +24,8 @@ pub enum MailKind {
     Attention {
         team: String,
     },
+    /// Command `test-mail`.
+    Test,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +109,12 @@ fn parts(kind: &MailKind, s: &Strings, server: &str) -> Parts {
                 note: Some(s.attention_note.to_owned()),
             }
         }
+        MailKind::Test => Parts {
+            subject: s.test_subject.to_owned(),
+            intro: fill(s.test_intro, &[("server", server)]),
+            action: None,
+            note: None,
+        },
     }
 }
 

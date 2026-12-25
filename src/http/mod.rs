@@ -16,6 +16,7 @@ use tokio::sync::watch;
 
 use crate::config::Config;
 use crate::identity::Identity;
+use crate::ops::Ops;
 use crate::relay::Relay;
 
 /// Largest request body outside the WebSocket.
@@ -26,6 +27,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub relay: Arc<Relay>,
     pub identity: Option<Arc<Identity>>,
+    pub ops: Arc<Ops>,
     pub shutdown: watch::Receiver<bool>,
 }
 
@@ -49,7 +51,9 @@ pub fn router(state: AppState) -> Router {
 async fn start_page(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match &state.config.root_redirect {
         Some(target) => Redirect::permanent(target).into_response(),
-        None => crate::identity::pages::home(&headers, &state.config),
+        None => {
+            crate::identity::pages::home(crate::identity::pages::view(&headers, &state.config).0)
+        }
     }
 }
 
@@ -110,6 +114,13 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
                 };
                 return with_headers(&state.config, refused);
             }
+        }
+    }
+    if method == Method::GET {
+        if let Some(response) =
+            crate::identity::pages::switch_language(&route, request.uri(), &state.config)
+        {
+            return with_headers(&state.config, response);
         }
     }
     let started = std::time::Instant::now();

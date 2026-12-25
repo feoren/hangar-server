@@ -34,6 +34,15 @@ pub async fn connect(url: &str) -> Result<Db, sqlx::Error> {
     Ok(pool)
 }
 
+/// Version of the newest migration this program knows.
+pub fn newest_migration() -> i64 {
+    sqlx::migrate!("./migrations")
+        .iter()
+        .map(|m| m.version)
+        .max()
+        .unwrap_or(0)
+}
+
 /// sqlx keeps a checksum (SHA-384 over the exact bytes) of every applied migration and refuses
 /// to start when it differs from the embedded one. An image built from a Windows checkout
 /// (`core.autocrlf`) applied migrations with CRLF; the release builds embed them with LF, so

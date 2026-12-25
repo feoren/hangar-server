@@ -5,14 +5,18 @@
 //! Layout: `auth.rs` (sessions, tokens, magic link, device flow), `teams.rs` (teams,
 //! invitations, license, tickets), `pages.rs` (browser pages), `api.rs` (the app's account API
 //! under `/api/v1`, same as the website), `account.rs` (browser page `/account/devices`),
-//! `personal_data.rs` (browser page `/account`: export, deletion). Handlers only
+//! `personal_data.rs` (browser page `/account`: export, deletion), `team_pages.rs` (`/teams`),
+//! `license_page.rs` (`/account/license`), `status_page.rs` (`/status`). Handlers only
 //! read the request and call the service functions; the rules live in the service functions.
 
 pub mod account;
 pub mod api;
 pub mod auth;
+pub mod license_page;
 pub mod pages;
 pub mod personal_data;
+pub mod status_page;
+pub mod team_pages;
 pub mod teams;
 
 use std::path::Path;
@@ -297,6 +301,20 @@ pub fn routes(_identity: Arc<Identity>) -> Router<AppState> {
             get(account::devices_page).post(account::devices_revoke),
         )
         .route(auth::ACCOUNT_PAGE, get(personal_data::account_page))
+        .route(
+            auth::LICENSE_PAGE,
+            get(license_page::show).post(license_page::store),
+        )
+        .route("/account/license/remove", post(license_page::remove))
+        .route(auth::STATUS_PAGE, get(status_page::show))
+        .route(
+            auth::TEAMS_PAGE,
+            get(team_pages::list).post(team_pages::create),
+        )
+        .route("/teams/{team}", get(team_pages::show))
+        .route("/teams/{team}/invite", post(team_pages::invite))
+        .route("/teams/{team}/invitations", post(team_pages::invitation))
+        .route("/teams/{team}/members", post(team_pages::member))
         .route("/account/export", get(personal_data::account_export))
         .route("/account/delete", post(personal_data::account_delete))
         .route("/account/teams/delete", post(personal_data::team_delete))

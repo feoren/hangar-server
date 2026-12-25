@@ -12,8 +12,8 @@ use axum::Form;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::auth::{browser_user, identity, sign_in_page, User, ACCOUNT_PAGE, DEVICES_PAGE};
-use super::pages::{self, csrf_ok, csrf_token, hidden, message, page, same_origin, t};
+use super::auth::{browser_user, form_user, identity, sign_in_page, User, ACCOUNT_PAGE};
+use super::pages::{self, csrf_token, hidden, message, message_to, page, t, view};
 use super::{teams, to_the_end, ApiError, ApiResult, Identity};
 use crate::db::begin_write;
 use crate::http::AppState;
@@ -265,12 +265,13 @@ pub async fn account_page(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = view(&headers, &identity.config);
     let user = match browser_user(identity, &headers).await {
         Ok(Some(user)) => user,
-        Ok(None) => return sign_in_page(identity, lang, s.page_account_title, ACCOUNT_PAGE),
+        Ok(None) => return sign_in_page(identity, ui, s.page_account_title, ACCOUNT_PAGE),
         Err(error) => return error.into_response(),
     };
+    let ui = ui.signed_in(&user, ACCOUNT_PAGE);
     let teams: Result<Vec<(String, String, i64)>, sqlx::Error> = sqlx::query_as(
         "SELECT t.id, t.name, (SELECT COUNT(*) FROM team_members m WHERE m.team_id = t.id) \
          FROM teams t WHERE t.owner_id = ? ORDER BY t.name, t.id",
@@ -291,9 +292,8 @@ pub async fn account_page(
         ));
     }
     body.push_str(&format!(
-        r#"<p class="muted">{signed_in}</p><p><a href="{DEVICES_PAGE}">{devices}</a></p><p>{intro}</p><form method="get" action="{ACCOUNT_PAGE}/export"><button class="secondary" type="submit">{button}</button></form>"#,
+        r#"<p class="muted">{signed_in}</p><p>{intro}</p><form method="get" action="{ACCOUNT_PAGE}/export"><button class="secondary" type="submit">{button}</button></form>"#,
         signed_in = escape(&fill(s.page_signed_in, &[("email", &user.email)])),
-        devices = escape(s.page_devices_title),
         intro = escape(s.page_export_intro),
         button = escape(s.page_export_button),
     ));
@@ -331,7 +331,7 @@ pub async fn account_page(
             button = escape(s.page_account_delete),
         ));
     }
-    page(lang, s.page_account_title, &body, StatusCode::OK)
+    page(ui, s.page_account_title, &body, StatusCode::OK)
 }
 
 /// Text field in which the person repeats `value` before something is deleted.
@@ -347,10 +347,10 @@ pub async fn account_export(State(state): State<AppState>, headers: HeaderMap) -
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = t(&headers, &identity.config);
     let user = match browser_user(identity, &headers).await {
         Ok(Some(user)) => user,
-        Ok(None) => return sign_in_page(identity, lang, s.page_account_title, ACCOUNT_PAGE),
+        Ok(None) => return sign_in_page(identity, ui, s.page_account_title, ACCOUNT_PAGE),
         Err(error) => return error.into_response(),
     };
     let document = match export(identity, &user).await {
@@ -381,14 +381,6 @@ pub struct DeleteForm {
     confirm: Option<String>,
 }
 
-/// The signed-in person, if the form comes from our own page.
-async fn form_user(identity: &Identity, headers: &HeaderMap, form: &DeleteForm) -> Option<User> {
-    let user = browser_user(identity, headers).await.ok().flatten()?;
-    (same_origin(headers, &identity.config)
-        && csrf_ok(&identity.config, &user.session_id, form.csrf.as_deref()))
-    .then_some(user)
-}
-
 /// `POST /account/teams/delete`: deletes one of the person's own teams for everyone.
 pub async fn team_delete(
     State(state): State<AppState>,
@@ -398,10 +390,12 @@ pub async fn team_delete(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
-    let refuse =
-        |text: &str, status: StatusCode| message(lang, s.page_team_delete, text, "error", status);
-    let Some(user) = form_user(identity, &headers, &form).await else {
+    let (ui, s) = t(&headers, &identity.config);
+    let refuse = |text: &str, status: StatusCode| {
+        let back = (ACCOUNT_PAGE, s.page_back);
+        message_to(ui, s.page_team_delete, text, "error", status, back)
+    };
+    let Some(user) = form_user(identity, &headers, form.csrf.as_deref()).await else {
         return refuse(s.page_link_invalid, StatusCode::FORBIDDEN);
     };
     let Some(team) = form.team.as_deref().filter(|id| is_id(id, 64)) else {
@@ -434,11 +428,11 @@ pub async fn account_delete(
     let Ok(identity) = identity(&state) else {
         return ApiError::NOT_FOUND.into_response();
     };
-    let (lang, s) = t(&headers, &identity.config);
+    let (ui, s) = t(&headers, &identity.config);
     let answer = |text: &str, class: &str, status: StatusCode| {
-        message(lang, s.page_account_delete, text, class, status)
+        message(ui, s.page_account_delete, text, class, status)
     };
-    let Some(user) = form_user(identity, &headers, &form).await else {
+    let Some(user) = form_user(identity, &headers, form.csrf.as_deref()).await else {
         return answer(s.page_link_invalid, "error", StatusCode::FORBIDDEN);
     };
     if form.confirm.as_deref().and_then(normalize_email).as_ref() != Some(&user.email) {

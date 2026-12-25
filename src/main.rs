@@ -1,12 +1,14 @@
 //! Entry point: `hangar-server [serve|healthcheck|login-link <email>|create-team <email> <name>|
-//! invite <team> <email> [member|admin]|teams|license <file>|backup <directory>]`.
+//! invite <team> <email> [member|admin]|teams|license <file>|test-mail <email>|doctor|
+//! backup <directory>|restore [<backup>]]`.
 //!
-//! The commands other than `serve`, `healthcheck` and `backup` are for self-hosting on the host, e.g.
+//! The commands about accounts, teams and licenses are for self-hosting on the host, e.g.
 //! `docker compose run --rm server invite Development anna@example.org`. Whatever a script
 //! consumes further (link, team ID, path) is printed as the last line on stdout.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -37,8 +39,10 @@ fn main() -> ExitCode {
     if command.as_str() == "healthcheck" {
         return healthcheck();
     }
-    if command.as_str() == "backup" {
-        return backup(&args[1..]);
+    match command.as_str() {
+        "backup" => return backup(&args[1..]),
+        "restore" => return restore(&args[1..]),
+        _ => {}
     }
     let config = match Config::from_env() {
         Ok(config) => config,
@@ -65,9 +69,11 @@ fn main() -> ExitCode {
             "create-team" => create_team(config, &args[1..]).await,
             "invite" => invite(config, &args[1..]).await,
             "teams" => teams(config).await,
+            "test-mail" => test_mail(config, args.get(1).cloned()).await,
+            "doctor" => doctor(config).await,
             "license" => install_license(config, args.get(1).cloned()).await,
             other => Err(format!(
-                "unknown command {other:?} (serve, healthcheck, login-link, create-team, invite, teams, license, backup)"
+                "unknown command {other:?} (serve, healthcheck, login-link, create-team, invite, teams, license, test-mail, doctor, backup, restore)"
             )),
         }
     });
@@ -234,21 +240,7 @@ fn backup(args: &[String]) -> ExitCode {
         eprintln!("usage: backup <new directory>");
         return ExitCode::from(2);
     };
-    let data_dir = std::env::var("DATA_DIR")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| "/data".into());
-    let result = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("runtime: {e}"))
-        .and_then(|runtime| {
-            runtime.block_on(hangar_server::backup::run(
-                data_dir.trim().as_ref(),
-                target.as_ref(),
-            ))
-        });
-    match result {
+    match block_on(hangar_server::backup::run(&data_dir(), target.as_ref())) {
         Ok(files) => {
             eprintln!("backup complete: {}", files.join(", "));
             println!("{target}");
@@ -258,6 +250,104 @@ fn backup(args: &[String]) -> ExitCode {
             eprintln!("backup failed: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// A directory from the environment, for the commands that need no other setting.
+fn dir_var(name: &str) -> Option<PathBuf> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn data_dir() -> PathBuf {
+    dir_var("DATA_DIR").unwrap_or_else(|| "/data".into())
+}
+
+fn block_on<T>(work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("runtime: {e}"))?
+        .block_on(work)
+}
+
+/// `restore <directory>`, or `restore <name>` for an automatic backup; without an argument it lists
+/// those. Needs only `DATA_DIR` (and `BACKUP_DIR`, if set).
+fn restore(args: &[String]) -> ExitCode {
+    let data_dir = data_dir();
+    let backups = dir_var("BACKUP_DIR")
+        .unwrap_or_else(|| data_dir.join(hangar_server::config::DEFAULT_BACKUP_DIR));
+    let given = match args {
+        [] => {
+            let found = hangar_server::backup::list(&backups);
+            if found.is_empty() {
+                eprintln!("no automatic backups in {}", backups.display());
+            }
+            for (_, path) in found {
+                println!("{}", path.file_name().unwrap_or_default().to_string_lossy());
+            }
+            eprintln!("usage: restore <directory of a backup, or a name from this list>");
+            return ExitCode::from(2);
+        }
+        [given] => PathBuf::from(given),
+        _ => {
+            eprintln!("usage: restore <backup>");
+            return ExitCode::from(2);
+        }
+    };
+    // A bare name means an automatic backup, unless there is such a directory here.
+    let source = if given.components().count() == 1 && !given.exists() {
+        backups.join(&given)
+    } else {
+        given
+    };
+    let now = hangar_server::util::now_s();
+    match block_on(hangar_server::restore::run(&data_dir, &source, now)) {
+        Ok(restored) => {
+            eprintln!("restored from {}; start the server now.", source.display());
+            if let Some(previous) = &restored.previous {
+                eprintln!(
+                    "The replaced data is in {}; delete it once everything works.",
+                    previous.display()
+                );
+            }
+            if restored.key_kept {
+                eprintln!("The backup held no ticket key; the current one stays.");
+            }
+            eprintln!(
+                "Everything is as it was at the time of the backup: remove again whoever left a team, was demoted or deleted the account since."
+            );
+            println!("{}", source.display());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("restore failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `test-mail <address>`: sends one mail right away and shows the mail server's answer.
+async fn test_mail(config: Config, to: Option<String>) -> Result<(), String> {
+    let to = to.ok_or("usage: test-mail <address>")?;
+    hangar_server::mail::send_test(&config, &to)
+        .await
+        .map_err(|e| format!("the test mail was not sent: {e}"))?;
+    eprintln!("test mail handed over for {to}; if it does not arrive, look in the spam folder.");
+    Ok(())
+}
+
+/// `doctor`: checks the installation and names what to do; fails if something is broken.
+async fn doctor(config: Config) -> Result<(), String> {
+    let report = hangar_server::doctor::run(&config, hangar_server::ops::LATEST_RELEASE_URL).await;
+    print!("{report}");
+    if report.failed() {
+        Err("the check found errors".into())
+    } else {
+        Ok(())
     }
 }
 

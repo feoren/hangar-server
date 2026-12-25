@@ -15,7 +15,7 @@ publish = false
 # ORIGIN.md); new version: docs/development.md, "Updating the crates".
 hangar-team-protocol = { path = "vendor/hangar-team-protocol" }
 hangar-team-crypto = { path = "vendor/hangar-team-crypto" }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json", "form", "query", "matched-path"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json", "form", "query", "matched-path", "multipart"] }
 # The HTTP server loop itself (`serve_until`): axum's `serve` sets no timer, so no deadline for
 # request headers. Both are already in the tree through axum.
 hyper = { version = "1.9", default-features = false, features = ["http1", "server"] }
@@ -37,7 +37,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "env-filter", "std"] }
 dotenvy = "0.15"
-# Fetching the website's revocation list (official mode only). rustls with ring like lettre,
+# Fetching the website's revocation list (official mode), the daily look for a new version and
+# `doctor`. rustls with ring like lettre,
 # system root certificates; no redirects, time and size limits in the code.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

@@ -37,52 +37,104 @@ enum Transport {
     Log(PathBuf),
 }
 
-impl Mailer {
-    /// Starts delivery. Without mail (`none`) the mailer stays silent.
-    pub fn start(config: &Config, mut shutdown: watch::Receiver<bool>) -> Result<Mailer, String> {
-        let server_host = config
-            .public_url
-            .split("://")
-            .nth(1)
-            .unwrap_or(&config.public_url)
-            .to_owned();
-        let transport = match config.mail_transport {
-            MailTransport::None => {
-                return Ok(Mailer {
-                    tx: None,
-                    server_host,
-                })
-            }
+impl Transport {
+    /// `None` without mail delivery.
+    fn open(config: &Config) -> Result<Option<Transport>, String> {
+        let smtp = match config.mail_transport {
+            MailTransport::None => return Ok(None),
             MailTransport::Log => {
                 let dir = config.data_dir.join("mail");
                 std::fs::create_dir_all(&dir).map_err(|e| format!("mail directory: {e}"))?;
-                Transport::Log(dir)
+                return Ok(Some(Transport::Log(dir)));
             }
-            MailTransport::Smtp => {
-                let smtp = config.smtp.as_ref().ok_or("SMTP_HOST is missing")?;
-                let builder = match smtp.tls {
-                    SmtpTls::Smtps => AsyncSmtpTransport::<Tokio1Executor>::relay(&smtp.host),
-                    SmtpTls::Starttls => {
-                        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&smtp.host)
-                    }
-                }
-                .map_err(|e| format!("SMTP: {e}"))?;
-                let mut builder = builder
-                    .port(smtp.port)
-                    .timeout(Some(Duration::from_secs(20)));
-                if !smtp.username.is_empty() {
-                    builder = builder.credentials(Credentials::new(
-                        smtp.username.clone(),
-                        smtp.password.clone(),
-                    ));
-                }
-                Transport::Smtp(builder.build())
-            }
+            MailTransport::Smtp => config.smtp.as_ref().ok_or("SMTP_HOST is missing")?,
         };
-        let from: Mailbox = config
-            .mail_from
-            .parse()
-            .map_err(|e| format!("MAIL_FROM: {e}"))?;
+        let builder = match smtp.tls {
+            SmtpTls::Smtps => AsyncSmtpTransport::<Tokio1Executor>::relay(&smtp.host),
+            SmtpTls::Starttls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&smtp.host),
+        }
+        .map_err(|e| format!("SMTP: {e}"))?;
+        let mut builder = builder
+            .port(smtp.port)
+            .timeout(Some(Duration::from_secs(20)));
+        if !smtp.username.is_empty() {
+            builder = builder.credentials(Credentials::new(
+                smtp.username.clone(),
+                smtp.password.clone(),
+            ));
+        }
+        Ok(Some(Transport::Smtp(builder.build())))
+    }
+
+    async fn send(&self, message: &Message) -> Result<(), String> {
+        match self {
+            Transport::Smtp(smtp) => smtp
+                .send(message.clone())
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            Transport::Log(dir) => {
+                let name = format!("{}-{}.eml", crate::util::now_ms(), crate::util::random_id());
+                tokio::fs::write(dir.join(name), message.formatted())
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        }
+    }
+}
+
+fn server_host(config: &Config) -> String {
+    config
+        .public_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(&config.public_url)
+        .to_owned()
+}
+
+fn sender(config: &Config) -> Result<Mailbox, String> {
+    config
+        .mail_from
+        .parse()
+        .map_err(|e| format!("MAIL_FROM: {e}"))
+}
+
+/// Sends one test mail right away, without queue and retries, and returns the server's error.
+pub async fn send_test(config: &Config, to: &str) -> Result<(), String> {
+    let transport = Transport::open(config)?
+        .ok_or("this server sends no mail; set MAIL_TRANSPORT=smtp and the SMTP_ settings")?;
+    let to = crate::util::normalize_email(to)
+        .and_then(|to| to.parse().ok())
+        .ok_or("not a valid email address")?;
+    let message = render(&MailKind::Test, &config.default_lang, &server_host(config));
+    let message =
+        build(&sender(config)?, &Job { to, message }).map_err(|e| format!("mail: {e}"))?;
+    transport.send(&message).await
+}
+
+/// Connects and signs in to the SMTP server without sending anything.
+pub async fn check_connection(config: &Config) -> Result<(), String> {
+    match Transport::open(config)? {
+        Some(Transport::Smtp(smtp)) => match smtp.test_connection().await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("the server refused the connection".into()),
+            Err(error) => Err(error.to_string()),
+        },
+        _ => Ok(()),
+    }
+}
+
+impl Mailer {
+    /// Starts delivery. Without mail (`none`) the mailer stays silent.
+    pub fn start(config: &Config, mut shutdown: watch::Receiver<bool>) -> Result<Mailer, String> {
+        let server_host = server_host(config);
+        let Some(transport) = Transport::open(config)? else {
+            return Ok(Mailer {
+                tx: None,
+                server_host,
+            });
+        };
+        let from = sender(config)?;
         let (tx, mut rx) = mpsc::channel::<Job>(QUEUE);
         tokio::spawn(async move {
             loop {
@@ -135,20 +187,7 @@ async fn deliver(transport: &Transport, from: &Mailbox, job: Job) {
         }
     };
     for attempt in 1..=ATTEMPTS {
-        let result = match transport {
-            Transport::Smtp(smtp) => smtp
-                .send(message.clone())
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string()),
-            Transport::Log(dir) => {
-                let name = format!("{}-{}.eml", crate::util::now_ms(), crate::util::random_id());
-                tokio::fs::write(dir.join(name), message.formatted())
-                    .await
-                    .map_err(|e| e.to_string())
-            }
-        };
-        match result {
+        match transport.send(&message).await {
             Ok(()) => {
                 tracing::info!("mail sent");
                 return;
