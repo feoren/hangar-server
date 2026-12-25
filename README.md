@@ -256,26 +256,38 @@ The sign-in link works once and for one hour. A new one: `login-link you@example
 
 ## Invite your team
 
-Run on the server, with the person's e-mail address (start of the line as in
-[Server commands](#server-commands)):
+Open `https://<your address>/teams` in the browser, click your team and enter the e-mail
+addresses under **Invite people**. Roles, removing people and open invitations are on the same
+page. Or run on the server (start of the line as in [Server commands](#server-commands)):
 
 ```sh
 <server command> invite Team anna@example.org
 ```
 
-- It prints an **invitation link**. Send it to the person; it works once, for 7 days and only
-  for that address.
+- Both show an **invitation link** (with mail set up, the server sends it itself). Send it to the
+  person; it works once, for 7 days and only for that address.
 - The person opens the link, enters the same server address in Hangar and signs in.
-- Add `admin` at the end for admin rights. Another team name goes in place of `Team`, in double
+- In the command, add `admin` at the end for admin rights. Another team name goes in place of `Team`, in double
   quotes if it contains spaces.
 - Inviting others needs a [license](#license).
 
 ## Manage your server
 
+### In the browser
+
+After signing in with your sign-in link, everything is a click away, in 12 languages:
+
+| Page | What it is for |
+| --- | --- |
+| `/teams` | create teams, invite people, change roles, remove people, leave |
+| `/account/license` | upload the license, see used seats and the end date |
+| `/account/devices` | see and disconnect connected devices |
+| `/account` | download your data, delete teams or the account |
+| `/status` | version, last backup and connections; for the addresses in `ADMIN_EMAILS` (see [Settings](#settings)) |
+
 ### Server commands
 
-Teams, invitations, sign-in links and licenses are managed with commands on the server. Start
-each command with the line for your way of installing:
+The same and more works with commands on the server. Start each command with the line for your way of installing:
 
 | Installed with | Start each command with |
 | --- | --- |
@@ -291,7 +303,10 @@ each command with the line for your way of installing:
 | `login-link you@example.org` | prints a new sign-in link |
 | `create-team you@example.org "Team name"` | creates another team |
 | `license - < license.txt` | installs a license file (Docker: add `-T` after `run`, or `-i` after `exec`) |
+| `doctor` | checks domain, HTTPS, WebSocket, mail, permissions, license and backups, and names what to do |
+| `test-mail you@example.org` | sends a test mail and shows the answer of the mail server |
 | `backup /backup/2026-12-20` | saves the data into a new folder, see [Backups](#backups) |
+| `restore` | lists the automatic backups; with a name it brings one back (stop the server first) |
 
 Example for the install script with Docker:
 `cd /opt/hangar-server && docker compose run --rm server teams`.
@@ -304,7 +319,8 @@ at `https://<your address>/account`.
 Without a license, the server runs for **one person** (private use): you alone, with all your
 devices. For a team, buy a Team plan with the seats you need on
 [hangar.feoren.com](https://hangar.feoren.com/pricing), download the license file in your
-account under "Licence for your own server", copy it to the server and install it:
+account under "Licence for your own server" and upload it at
+`https://<your address>/account/license`. Or copy it to the server and install it there:
 
 ```sh
 scp hangar-license.txt root@203.0.113.10:~/                                              # on your computer
@@ -330,8 +346,9 @@ versions are listed under [Releases](https://github.com/feoren/hangar-server/rel
 
 ### Backups
 
-Once a week, save the data into a new folder while the server runs, and copy that folder to
-another machine. With the install script (Docker) or Docker Compose:
+The server saves its data once a day into the folder `backups` next to it and keeps the last
+seven; `restore` brings one back. That does not help when the disk fails: once a week, save the
+data into a folder of your own as well and copy it to another machine. With the install script (Docker) or Docker Compose:
 
 ```sh
 install -d -m 700 -o 65532 /root/hangar-backup
@@ -359,6 +376,10 @@ again.
 
 - **Mail** is optional. Without it, the server prints invitation and sign-in links for you to
   pass on. To send them by mail, set `MAIL_TRANSPORT=smtp` and the `SMTP_*` settings.
+- **Your status page:** `ADMIN_EMAILS=you@example.org` opens `/status` for you after signing in.
+- **Your name on the pages:** `SERVER_NAME=Team Miller`.
+- **New versions:** the server looks once a day on GitHub and tells you on `/status`;
+  `UPDATE_CHECK=false` turns that off.
 - **Older Hangar apps** keep working. Once everyone has updated, `REQUIRE_DEVICE_PROOF=true`
   asks older apps to update ([details](docs/operations.md)).
 
@@ -384,6 +405,9 @@ The encryption scheme is Hangar's own protocol and has not been externally audit
 [docs/security.md](docs/security.md) before using it with sensitive data.
 
 ## Troubleshooting
+
+**Start here:** the command `doctor` ([Server commands](#server-commands)) checks the whole
+installation and says what to do.
 
 <details>
 <summary><strong>"does not resolve yet", or no HTTPS certificate</strong></summary>

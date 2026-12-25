@@ -129,8 +129,24 @@ reversed without the key, but they can be compared within the epoch.
   already in progress, but it does stop every subsequent one.
 - `key.wrap` never replaces an existing package (`conflict`); only owner/admin or another device
   of the same member may wrap, never the target device itself (`e2e::check_wrap`).
-- Outgoing requests: only fetching the revocation list, only to `REVOCATION_URL` (https, without
-  redirects or proxy, 10 s, 1 MiB). The bearer token is kept only in the environment.
+- Outgoing requests besides mail: fetching the revocation list, only to `REVOCATION_URL` (https,
+  without redirects or proxy, 10 s, 1 MiB; the bearer token is kept only in the environment), and,
+  when self-hosting, one request a day to `https://github.com/feoren/hangar-server/releases/latest`
+  for the newest version. It carries nothing about the server except its address, follows no
+  redirect, keeps only the three numbers of the version and installs nothing; `UPDATE_CHECK=false`
+  turns it off. The command `doctor` additionally calls the server's own `PUBLIC_URL`.
+- The team and license pages call the same service functions as the app's API, so roles and seats
+  are checked in one place; the pages only hide what the role does not allow.
+- `/status` needs an address from `ADMIN_EMAILS` and an account that has proven it: without mail, an
+  inviter holds the invitation link of an address and could otherwise become the operator. Residual
+  risk: a link created without mail and opened after switching to SMTP counts as proven, as do
+  accounts from before 0.6.2. The page shows only counts and versions; nothing more powerful may
+  depend on this role without closing that gap. Creating the operator's account first (as the
+  install script does) rules it out.
+- Automatic backups lie next to the data with the same permissions (0700/0600) and contain the
+  ticket key and all addresses. A deleted account disappears from them after `BACKUP_KEEP` backups;
+  `before-restore-<time>` stays until someone deletes it. A restore brings back removed members and
+  sessions; the command says so.
 - Outgoing TLS (revocation list and SMTP) uses rustls with ring, which has no post-quantum key
   exchange; rustls marks it deprecated since 0.23.48. The alternative, aws-lc-rs, would bring C
   dependencies into the static binary. Incoming TLS is terminated by the reverse proxy.

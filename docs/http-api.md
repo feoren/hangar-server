@@ -19,10 +19,18 @@ The app's account API under **`/api/v1`**, identical to the website (details:
 | `GET /account` | browser page: download the account's data, delete own teams, delete the account |
 | `GET /account/export` | everything stored about the account as a JSON file (browser session) |
 | `POST /account/teams/delete`, `POST /account/delete` | forms of that page (`csrf`, `confirm`, `team`) |
+| `GET/POST /account/license`, `POST /account/license/remove` | browser page: the account's license, seats and end; store it (`multipart/form-data`: `csrf`, `file` or `text`), remove it |
+| `GET/POST /teams` | browser page: own teams, create one (`csrf`, `name`) |
+| `GET /teams/{team}` | browser page: members, seats, open invitations; 404 for everyone else |
+| `POST /teams/{team}/members` | form: `action` `role` (`user`, `role`) or `remove` (`user`; the own account leaves) |
+| `POST /teams/{team}/invite`, `POST /teams/{team}/invitations` | forms: invite (`emails`, `role`); `action` `resend` or `withdraw` (`invitation`) |
+| `GET /status` | browser page for `ADMIN_EMAILS`: version, last backup, sizes, connections; counts only |
 
 `GET /` is a browser page in every mode: that the server runs, its version and, in
 self-hosting, the address for the app (`ROOT_REDIRECT` sends it elsewhere instead, see
-operations.md). `GET /assets/style.css` is its stylesheet, shared by every browser page.
+operations.md). `GET /assets/style.css` is its stylesheet, shared by every browser page. Every browser
+page loaded with GET takes `?lang=<code>`: it answers 303 to the same page without it and keeps the
+language in the cookie `hangar_lang`. No page needs JavaScript.
 
 Further routes (administration and browser; the old OAuth routes remain for existing scripts,
 `client_id` there is `hangar` or `hangar-desktop`, form data only):

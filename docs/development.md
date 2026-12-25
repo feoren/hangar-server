@@ -13,9 +13,11 @@ migrations/                 0001_relay.sql (relay), 0002_identity.sql (self-host
                             on protocol version 4)
 src/
   main.rs                   commands: serve, healthcheck, login-link, create-team, invite, teams, license,
-                            backup
+                            test-mail, doctor, backup, restore
   lib.rs                    wiring (also for the tests)
-  backup.rs                 copy of the data directory while the server runs
+  backup.rs, restore.rs     copy of the data directory while the server runs (also automatic), and back
+  ops.rs                    automatic backups on time, daily look for a new version
+  doctor.rs                 checks an installation from the inside
   config.rs                 environment/.env, validation on startup
   wire.rs                   names from the app's protocol crate (see below)
   signed.rs, ticket.rs, license.rs   signed documents
@@ -24,11 +26,12 @@ src/
   identity/                 auth (tokens, magic link, device flow), teams (invitations, seats,
                             license, tickets), api (account API /api/v1 like the website),
                             account (/account/devices), personal_data (/account: export,
-                            deletion), pages (browser pages)
+                            deletion), team_pages (/teams), license_page (/account/license),
+                            status_page (/status), pages (frame, navigation, language, style)
   mail/                     sending (SMTP/log/none), templates, texts in 12 languages
   http/                     router, security headers, rate limiting
 tests/                      relay.rs, notes_keys.rs, possession.rs, decisions.rs, identity.rs,
-                            account_api.rs, vectors.rs (integration tests)
+                            account_api.rs, pages.rs, backup.rs, vectors.rs (integration tests)
 testdata/                   test vectors for tickets and licenses
 tools/php/verify_vectors.php  cross-check of the vectors with PHP/libsodium
 docs/                       formats, protocol, wishes for the protocol crate, security, dependencies

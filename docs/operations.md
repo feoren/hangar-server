@@ -111,7 +111,16 @@ published port). Admin commands: `docker exec hangar-server hangar-server teams`
 
 - **Data:** `hangar-team.db` (+ `-wal`, `-shm`), when self-hosting also `ticket-signing.key`,
   and with `MAIL_TRANSPORT=log` the `mail/` folder, all in `DATA_DIR` (`/data` in the image).
-- **Backups:** `hangar-server backup <new directory>`, see [Backups](#backups). Reservations, the
+- **Checking:** `hangar-server doctor` checks the domain, HTTPS, WebSocket, mail, permissions,
+  database, licenses and backups and names what to do; it changes nothing and exits with 1 on an
+  error. `hangar-server test-mail <address>` sends one mail and shows the mail server's answer.
+- **Status page:** `/status` shows version, last backup, sizes and connections to the people in
+  `ADMIN_EMAILS`. An account that only came from an invitation link has to sign in with a
+  `login-link` or by mail once before it counts.
+- **New versions:** once a day the server asks `github.com` for the newest release (one request
+  without any data about the server) and shows it in the log, on `/status` and in `doctor`.
+  `UPDATE_CHECK=false` turns it off. It never installs anything.
+- **Backups:** automatic and `hangar-server backup <new directory>`, see [Backups](#backups). Reservations, the
   log position, undelivered `notify` messages and blocked devices are stored in the database and
   survive restarts; claims do not (clients resend them after `welcome`).
 - **Migrations** run automatically on startup (`sqlx migrate`, embedded). A database migrated by
@@ -135,8 +144,8 @@ published port). Admin commands: `docker exec hangar-server hangar-server teams`
 `hangar-server backup <new directory>` copies the database and, when self-hosting,
 `ticket-signing.key` while the server keeps running. The copy is one consistent state, is checked
 before it gets its final name, and is readable for its owner only. Every backup needs a new
-directory; the one above it must exist and be writable for the server's user. Old backups are not
-deleted.
+directory; the one above it must exist and be writable for the server's user. Backups made this way
+are never deleted.
 
 | Installed with | Command |
 | --- | --- |
@@ -151,10 +160,43 @@ user), `install -d -m 700 -o hangar-server /var/backups/hangar-server` for the n
 must be written as `\%`) and copy the result to another machine. The settings (`.env`, with
 `SERVER_SECRET` and the mail password) are not part of it; keep a copy of them too.
 
-Restoring: stop the server, move `hangar-team.db`, `hangar-team.db-wal` and `hangar-team.db-shm`
-out of the data directory, copy the files of the backup there, give them to the server's user
-(`65532`, native `hangar-server`, Unraid `99:100`) and start the server. Never keep an old `-wal`
-or `-shm` next to a restored database.
+### Automatic backups
+
+When self-hosting, the server makes such a copy itself once a day, in `backups/auto-<time>` in the
+data directory, and keeps the newest seven. `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP` and
+`BACKUP_DIR` change that (with `IDENTITY=official` it is off unless the interval is set). They help
+after a mistake or a damaged database, not after a failed disk: copy them to another machine as
+well, or point `BACKUP_DIR` to another disk (it must exist; a missing one is an error, not a new
+folder; every server needs its own). `/status` and `doctor` show when the last one was made. Only directories named exactly
+`auto-<time>` are ever deleted.
+
+Each copy is as large as the database, and one more than `BACKUP_KEEP` exists for a moment: leave
+that much space free, or lower the number. With the native way the service may write only to its
+data directory; allow another `BACKUP_DIR` with `sudo systemctl edit hangar-server`:
+
+```ini
+[Service]
+ReadWritePaths=/mnt/backup/hangar-server
+```
+
+### Restoring
+
+Stop the server, then run `restore` with the directory of a backup or the name of an automatic one;
+without an argument it lists those.
+
+| Installed with | Commands |
+| --- | --- |
+| Install script (Docker), Docker Compose | `cd /opt/hangar-server && docker compose stop server`, `docker compose run --rm server restore <name>`, `docker compose start server` |
+| Install script (native) | `sudo systemctl stop hangar-server`, `sudo hangar-server restore <name>`, `sudo systemctl start hangar-server` |
+| Portainer, Docker image, Plesk, Unraid | stop the container, `docker run --rm --user <user> -v <volume or folder>:/data ghcr.io/feoren/hangar-server:<version> restore <name>`, start it again (`<user>`: `99:100` on Unraid, otherwise `65532`) |
+
+A backup outside the data directory has to be mounted, e.g. `-v /root/hangar-backup:/backup` and
+`restore /backup/2026-12-20`. The command refuses while the server runs, checks the backup first,
+and refuses one from a newer version. What it replaces stays in `before-restore-<time>` in the
+data directory; delete that yourself once everything works.
+
+**Everything is then as it was at the time of the backup.** Whoever left a team, was demoted,
+disconnected a device or deleted the account since is back: do it again.
 
 ## Running on a Strato V-Server
 
@@ -274,6 +316,10 @@ All keys with explanations are in [.env.example](../.env.example). The most impo
 | `TICKET_AUDIENCE` | required value for `aud`; empty = `hangar-relay` (official) or `PUBLIC_URL` (local) |
 | `LICENSE_PUBLIC_KEYS` | the website's keys for license documents (self-hosting); empty = the built-in key of hangar.feoren.com |
 | `SERVER_SECRET` | at least 32 characters (self-hosting) |
+| `ADMIN_EMAILS` | self-hosting: addresses that may open `/status`, comma-separated |
+| `SERVER_NAME` | self-hosting: name on the browser pages instead of "Hangar Server" |
+| `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP`, `BACKUP_DIR` | automatic backups: default every 24 h, 7 kept, in `DATA_DIR/backups`; `0` hours = off |
+| `UPDATE_CHECK` | default `true`: look for a new version once a day (self-hosting) |
 | `MAIL_TRANSPORT` | `smtp`, `log`, `none` |
 | `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Forwarded-For` itself (Caddy does) |
 | `REQUIRE_DEVICE_PROOF` | default `false`. `true` serves only apps of protocol version 3 and newer, which prove at every sign-in that they hold their device key; older apps get "update required". Turn it on once every member runs a version 3 app ([docs/protocol.md](protocol.md), "Proof of possession") |
@@ -291,7 +337,8 @@ All keys with explanations are in [.env.example](../.env.example). The most impo
    `wss://<host>/v1/live`. The `/device` page asks for the email address. With `SIGNUP=invite`
    and no mail: run `docker compose run --rm server login-link admin@example.org` on the host
    and open the link. Connected devices are listed at `<PUBLIC_URL>/account/devices` (Hangar
-   links to the page) and can be disconnected there. At `<PUBLIC_URL>/account` everyone downloads
+   links to the page) and can be disconnected there. Teams, roles and invitations are managed at
+   `<PUBLIC_URL>/teams`, the license at `<PUBLIC_URL>/account/license`. At `<PUBLIC_URL>/account` everyone downloads
    their data and deletes their account ([account-api.md](account-api.md)); without mail, give
    them a `login-link` first. Backups keep a deleted account until you delete them; after
    restoring an older backup, delete the account again.
