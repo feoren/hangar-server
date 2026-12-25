@@ -2090,7 +2090,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- mio 1.2.4 (https://github.com/tokio-rs/mio)
+- mio 1.2.6 (https://github.com/tokio-rs/mio)
 
 ```text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -4960,7 +4960,7 @@ SOFTWARE.
 Used by:
 
 - tokio-stream 0.1.19 (https://github.com/tokio-rs/tokio)
-- tokio 1.54.2 (https://github.com/tokio-rs/tokio)
+- tokio 1.55.0 (https://github.com/tokio-rs/tokio)
 
 ```text
 MIT License
