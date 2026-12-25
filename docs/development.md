@@ -101,6 +101,19 @@ Image: `docker build -t hangar-server .`; for amd64 and arm64:
 
 ## Releasing
 
+Every part of the version number `X.Y.Z` has a meaning and rises only for that reason:
+
+| Part | Rises for |
+| --- | --- |
+| `X` | fundamental or incompatible changes |
+| `Y` | new features |
+| `Z` | bug fixes only |
+
+When `X` or `Y` rises, the parts after it go back to 0. Before every release, list the commits since
+the last tag and pick the number from them:
+`git log --oneline "$(git describe --tags --abbrev=0)..HEAD"`. A breaking change raises `X`, otherwise
+one `feat` commit is enough to raise `Y`. Published numbers are never changed.
+
 1. Raise `version` in `Cargo.toml`, `DEFAULT_VERSION` in `install.sh`, `HANGAR_VERSION` in
    `docker-compose.yml` and the image tags in `unraid/hangar-server.xml` and `README.md` (all
    checked by `tools/check-versions.sh`), plus the placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml`.
