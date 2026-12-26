@@ -131,7 +131,7 @@ reversed without the key, but they can be compared within the epoch.
   of the same member may wrap, never the target device itself (`e2e::check_wrap`).
 - Outgoing requests besides mail: fetching the revocation list, only to `REVOCATION_URL` (https,
   without redirects or proxy, 10 s, 1 MiB; the bearer token is kept only in the environment), and,
-  when self-hosting, one request a day to `https://github.com/feoren/hangar-server/releases/latest`
+  when self-hosting, one request a day to `https://github.com/feoren/hangar-team-server/releases/latest`
   for the newest version. It carries nothing about the server except its address, follows no
   redirect, keeps only the three numbers of the version and installs nothing; `UPDATE_CHECK=false`
   turns it off. The command `doctor` additionally calls the server's own `PUBLIC_URL`.

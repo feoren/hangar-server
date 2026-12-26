@@ -12,7 +12,7 @@ use crate::config::{Config, IdentityMode};
 use crate::util::now_s;
 
 /// Answers with a redirect to the newest release, `.../releases/tag/vX.Y.Z`.
-pub const LATEST_RELEASE_URL: &str = "https://github.com/feoren/hangar-server/releases/latest";
+pub const LATEST_RELEASE_URL: &str = "https://github.com/feoren/hangar-team-server/releases/latest";
 
 const TICK: Duration = Duration::from_secs(300);
 const FIRST_TICK: Duration = Duration::from_secs(60);
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn only_a_plain_version_is_taken_from_the_redirect() {
-        let base = "https://github.com/feoren/hangar-server/releases/tag/";
+        let base = "https://github.com/feoren/hangar-team-server/releases/tag/";
         for (tag, version) in [
             ("v0.9.0", Some("0.9.0")),
             ("v0.10.0-106", Some("0.10.0")),

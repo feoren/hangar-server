@@ -15,7 +15,7 @@ there was none); tags and image tags do without it.
 ### Install script (empty Linux server)
 
 ```sh
-curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/feoren/hangar-team-server/releases/latest/download/install.sh | sudo sh
 ```
 
 It asks for the domain, your e-mail address and the way (`docker` or `native`), generates
@@ -57,7 +57,7 @@ part of the file. It needs only `PUBLIC_URL` and `SERVER_SECRET`, from a `.env` 
 stack variables in Portainer:
 
 ```sh
-curl -fsSLO https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml
+curl -fsSLO https://github.com/feoren/hangar-team-server/releases/latest/download/docker-compose.yml
 (umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\n' "$(openssl rand -hex 32)" > .env)
 docker compose up -d
 ```
@@ -284,9 +284,11 @@ docker image prune -f
 Migrations run on startup. Connections are closed with 1012, and the app reconnects with its
 cursor.
 
-**Hangar Server is now Hangar Team Server (after 0.10.0):** only the displayed name and the logo
-changed. The repository, the image, the binary, the service, the folders and the data volume keep
-the name `hangar-server`, so there is nothing to do.
+**Hangar Server is now Hangar Team Server (after 0.10.0):** the displayed name, the logo
+and the address of the repository (`feoren/hangar-team-server`) changed; GitHub redirects the old
+one. The image, the binary, the service, the folders and the data volume keep the name
+`hangar-server`, so an update works as before. Version 0.10.0 itself no longer reports new versions,
+because its daily check does not follow the redirect; update it once by hand.
 
 **Coming from `hangar-team-server` (0.4.0 and earlier):** the project, the binary and the image
 were renamed to `hangar-server`, and the Compose service `teamserver` is now `server`. Keep the

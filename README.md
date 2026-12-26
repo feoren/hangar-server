@@ -16,9 +16,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/feoren/hangar-server/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/feoren/hangar-server/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/feoren/hangar-server/releases/latest"><img alt="Latest beta release" src="https://img.shields.io/github/v/release/feoren/hangar-server?label=beta&color=d29922"></a>
-  <a href="https://github.com/feoren/hangar-server/pkgs/container/hangar-server"><img alt="Docker image on ghcr.io" src="https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white"></a>
+  <a href="https://github.com/feoren/hangar-team-server/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/feoren/hangar-team-server/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/feoren/hangar-team-server/releases/latest"><img alt="Latest beta release" src="https://img.shields.io/github/v/release/feoren/hangar-team-server?label=beta&color=d29922"></a>
+  <a href="https://github.com/feoren/hangar-team-server/pkgs/container/hangar-server"><img alt="Docker image on ghcr.io" src="https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white"></a>
   <a href="LICENSE"><img alt="License: Elastic 2.0" src="https://img.shields.io/badge/license-Elastic%202.0-blue"></a>
 </p>
 
@@ -45,9 +45,9 @@ encrypted on the devices; the server stores and passes on data it cannot read.
 > **Beta.** Details can still change between versions. Back up your data before an update.
 
 > [!NOTE]
-> **New name.** Until version 0.10.0 this project was called Hangar Server. Only the name and the
-> logo are new: the repository, the image, the commands and your folders are still called
-> `hangar-server`, and an update works as before.
+> **New name.** Until version 0.10.0 this project was called Hangar Server. The name, the logo and
+> the address of this repository are new; old links lead here. The image, the commands and your
+> folders are still called `hangar-server`, and an update works as before.
 
 ## Get started in three steps
 
@@ -84,7 +84,7 @@ your e-mail address.
 Run this on the server:
 
 ```sh
-curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/feoren/hangar-team-server/releases/latest/download/install.sh | sudo sh
 ```
 
 The script asks for your domain, your e-mail address and a team name. It sets up HTTPS,
@@ -126,7 +126,7 @@ stays invisible while you type; that is normal.
 **4. Install.** Paste the command (right click in PowerShell, Cmd+V on macOS) and press Enter:
 
 ```sh
-curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/feoren/hangar-team-server/releases/latest/download/install.sh | sudo sh
 ```
 
 | Question | Answer |
@@ -152,7 +152,7 @@ where it stopped.
 
 ```sh
 mkdir -p /opt/hangar-server && cd /opt/hangar-server
-curl -fsSLO https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml
+curl -fsSLO https://github.com/feoren/hangar-team-server/releases/latest/download/docker-compose.yml
 (umask 077 && printf 'PUBLIC_URL=https://team.example.org\nSERVER_SECRET=%s\n' "$(openssl rand -hex 32)" > .env)
 docker compose up -d
 docker compose run --rm server create-team you@example.org Team
@@ -166,7 +166,7 @@ The last line prints your **sign-in link**. **Next:** [connect Hangar](#connect-
 **You need:** Portainer on a Linux host, your domain pointing to it, ports 80 and 443 free.
 
 1. **Stacks › Add stack**, name it `hangar-server` and paste the content of
-   [docker-compose.yml](https://github.com/feoren/hangar-server/releases/latest/download/docker-compose.yml).
+   [docker-compose.yml](https://github.com/feoren/hangar-team-server/releases/latest/download/docker-compose.yml).
 2. Under **Environment variables** add:
 
    | Name | Value |
@@ -192,7 +192,7 @@ and your domain pointing to it.
 
    ```sh
    mkdir -p /mnt/user/appdata/hangar-server && chown 99:100 /mnt/user/appdata/hangar-server
-   wget -qO /boot/config/plugins/dockerMan/templates-user/my-hangar-server.xml https://raw.githubusercontent.com/feoren/hangar-server/main/unraid/hangar-server.xml
+   wget -qO /boot/config/plugins/dockerMan/templates-user/my-hangar-server.xml https://raw.githubusercontent.com/feoren/hangar-team-server/main/unraid/hangar-server.xml
    openssl rand -hex 32
    ```
 
@@ -234,7 +234,7 @@ Then point your proxy at `http://127.0.0.1:8080`:
 - Proxy in a Docker container itself? Leave out `-p ...`, put both containers in the same
   network (`--network <its network>`) and forward to `http://hangar-server:8080`.
 
-The image is on [ghcr.io](https://github.com/feoren/hangar-server/pkgs/container/hangar-server)
+The image is on [ghcr.io](https://github.com/feoren/hangar-team-server/pkgs/container/hangar-server)
 for x86_64 and ARM64. **Next:** [connect Hangar](#connect-hangar).
 
 ## Connect Hangar
@@ -346,7 +346,7 @@ If a license runs out, nothing is deleted and nobody loses access; only new peop
 ### Updates
 
 Data and settings stay, the database migrates itself, Hangar reconnects on its own. The
-versions are listed under [Releases](https://github.com/feoren/hangar-server/releases).
+versions are listed under [Releases](https://github.com/feoren/hangar-team-server/releases).
 
 | Installed with | Update |
 | --- | --- |
@@ -579,8 +579,8 @@ Back up your data first if you might need it again; this deletes the server and 
 ## Help
 
 - **Questions:** [Hangar discussions](https://github.com/feoren/hangar/discussions)
-- **Bugs:** [open an issue](https://github.com/feoren/hangar-server/issues/new/choose)
-- **What changed:** [release notes](https://github.com/feoren/hangar-server/releases)
+- **Bugs:** [open an issue](https://github.com/feoren/hangar-team-server/issues/new/choose)
+- **What changed:** [release notes](https://github.com/feoren/hangar-team-server/releases)
 - **Teams and seats:** [contact](https://hangar.feoren.com/contact?topic=teams)
 - **Security vulnerabilities:** never publicly, see [SECURITY.md](SECURITY.md)
 

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Hangar Team Server: install and update on Linux.
 #
-#   curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
+#   curl -fsSL https://github.com/feoren/hangar-team-server/releases/latest/download/install.sh | sudo sh
 #
 # It asks for the domain (which must already point to this server), your e-mail address and
 # the way to run the server:
@@ -26,7 +26,7 @@ set -eu
 umask 022
 
 DEFAULT_VERSION=0.10.0
-REPO_URL=https://github.com/feoren/hangar-server
+REPO_URL=https://github.com/feoren/hangar-team-server
 
 DOCKER_DIR="${HANGAR_DIR:-/opt/hangar-server}"
 LIB_DIR=/usr/local/lib/hangar-server

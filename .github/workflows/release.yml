@@ -103,7 +103,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Verify with: gh attestation verify oci://ghcr.io/feoren/hangar-server:<version> -R feoren/hangar-server
+      # Verify with: gh attestation verify oci://ghcr.io/feoren/hangar-server:<version> -R feoren/hangar-team-server
       - name: Image provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -132,7 +132,7 @@ jobs:
           (cd dist && sha256sum hangar-server-* install.sh docker-compose.yml LICENSE THIRD_PARTY_LICENSES.md > SHA256SUMS)
           cat dist/SHA256SUMS
 
-      # Verify with: gh attestation verify <file> -R feoren/hangar-server
+      # Verify with: gh attestation verify <file> -R feoren/hangar-team-server
       - name: Asset provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

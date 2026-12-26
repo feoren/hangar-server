@@ -150,8 +150,9 @@ Releases up to 0.9.0 have no build number.
    `install.sh`, `docker-compose.yml`, `LICENSE`, `THIRD_PARTY_LICENSES.md` and `SHA256SUMS`;
    `releases/latest/download/...` then
    points to them. Image and files carry a signed build provenance (Sigstore); check it with
-   `gh attestation verify oci://ghcr.io/feoren/hangar-server:<version> -R feoren/hangar-server`
-   or `gh attestation verify <file> -R feoren/hangar-server`.
+   `gh attestation verify oci://ghcr.io/feoren/hangar-server:<version> -R feoren/hangar-team-server`
+   or `gh attestation verify <file> -R feoren/hangar-team-server`. Releases up to 0.10.0 were built
+   before the repository was renamed: check them with `-R feoren/hangar-server`.
 4. Only before the first release under a package name (`hangar-server` since 0.5.0): in the
    package settings on GitHub, set the visibility to public so that `docker pull` works without
    signing in.
