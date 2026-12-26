@@ -284,6 +284,10 @@ docker image prune -f
 Migrations run on startup. Connections are closed with 1012, and the app reconnects with its
 cursor.
 
+**Hangar Server is now Hangar Team Server (after 0.10.0):** only the displayed name and the logo
+changed. The repository, the image, the binary, the service, the folders and the data volume keep
+the name `hangar-server`, so there is nothing to do.
+
 **Coming from `hangar-team-server` (0.4.0 and earlier):** the project, the binary and the image
 were renamed to `hangar-server`, and the Compose service `teamserver` is now `server`. Keep the
 directory you cloned into, so the data volume keeps its name. The Compose file now pulls the
@@ -317,7 +321,7 @@ All keys with explanations are in [.env.example](../.env.example). The most impo
 | `LICENSE_PUBLIC_KEYS` | the website's keys for license documents (self-hosting); empty = the built-in key of hangar.feoren.com |
 | `SERVER_SECRET` | at least 32 characters (self-hosting) |
 | `ADMIN_EMAILS` | self-hosting: addresses that may open `/status`, comma-separated |
-| `SERVER_NAME` | self-hosting: name on the browser pages instead of "Hangar Server" |
+| `SERVER_NAME` | self-hosting: name on the browser pages instead of "Hangar Team Server" |
 | `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP`, `BACKUP_DIR` | automatic backups: default every 24 h, 7 kept, in `DATA_DIR/backups`; `0` hours = off |
 | `UPDATE_CHECK` | default `true`: look for a new version once a day (self-hosting) |
 | `MAIL_TRANSPORT` | `smtp`, `log`, `none` |

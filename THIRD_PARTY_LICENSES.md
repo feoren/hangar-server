@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Hangar Server itself is licensed under the Elastic License 2.0 (see `LICENSE`). The server
+Hangar Team Server itself is licensed under the Elastic License 2.0 (see `LICENSE`). The server
 binary contains the open source crates listed below. Each section gives a license text and the
 crates it applies to. A `NOTICE` file that a crate ships is appended at the end; at the time of
 writing no crate has one.

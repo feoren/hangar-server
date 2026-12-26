@@ -1,5 +1,5 @@
 #!/bin/sh
-# Hangar server: install and update on Linux.
+# Hangar Team Server: install and update on Linux.
 #
 #   curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/install.sh | sudo sh
 #
@@ -166,7 +166,7 @@ write_env() {
   : > "$1"
   chmod 600 "$1"
   {
-    say "# Hangar server settings. Keep this file private."
+    say "# Hangar Team Server settings. Keep this file private."
     if [ "$2" = docker ]; then
       say "# Version of the image; the install script updates it."
       say "HANGAR_VERSION=$VERSION"
@@ -204,7 +204,7 @@ write_env() {
 # caddy_site DOMAIN: the site block for the server on this host.
 caddy_site() {
   cat <<EOF
-# Hangar server, written by its install script. Access logs stay off: paths like
+# Hangar Team Server, written by its install script. Access logs stay off: paths like
 # /invite/<token> and /auth/magic/<token> carry secrets.
 $1 {
 	encode zstd gzip
@@ -430,7 +430,7 @@ docker_wait() {
 }
 
 docker_update() {
-  say "Updating the Hangar server in $DOCKER_DIR to $VERSION"
+  say "Updating the Hangar Team Server in $DOCKER_DIR to $VERSION"
   root_dir "$DOCKER_DIR"
   docker_ready
   cd "$DOCKER_DIR"
@@ -518,7 +518,7 @@ native_files() {
 
   cat > "$WRAPPER" <<EOF
 #!/bin/sh
-# Admin commands of the Hangar server, for example: sudo hangar-server teams
+# Admin commands of the Hangar Team Server, for example: sudo hangar-server teams
 [ "\$(id -u)" = 0 ] || { echo "run it with sudo: sudo hangar-server \$*" >&2; exit 1; }
 cd $ETC_DIR || exit 1
 exec runuser -u $SERVICE_USER -- $LIB_DIR/current "\$@"
@@ -526,9 +526,9 @@ EOF
   chmod 755 "$WRAPPER"
 
   cat > "$UNIT" <<EOF
-# Hangar server, written by its install script.
+# Hangar Team Server, written by its install script.
 [Unit]
-Description=Hangar server
+Description=Hangar Team Server
 Documentation=$REPO_URL
 After=network-online.target
 Wants=network-online.target
@@ -582,7 +582,7 @@ native_wait() {
 }
 
 native_update() {
-  say "Updating the Hangar server to $VERSION"
+  say "Updating the Hangar Team Server to $VERSION"
   native_binary
   native_files
   systemctl restart hangar-server
@@ -653,13 +653,13 @@ fi
 if [ -f "$DOCKER_DIR/.env" ]; then
   [ "$MODE" != native ] || fail "an unfinished Docker installation exists in $DOCKER_DIR; remove it to use the native way"
   MODE=docker
-  say "Hangar server $VERSION: continuing the unfinished installation in $DOCKER_DIR"
+  say "Hangar Team Server $VERSION: continuing the unfinished installation in $DOCKER_DIR"
 elif [ -f "$ETC_DIR/.env" ]; then
   [ "$MODE" != docker ] || fail "an unfinished native installation exists in $ETC_DIR; remove it to use the Docker way"
   MODE=native
-  say "Hangar server $VERSION: continuing the unfinished installation in $ETC_DIR"
+  say "Hangar Team Server $VERSION: continuing the unfinished installation in $ETC_DIR"
 else
-  say "Hangar server $VERSION: new installation"
+  say "Hangar Team Server $VERSION: new installation"
 fi
 INSTALLING=1
 say ""
@@ -707,7 +707,7 @@ if [ "$MODE" = docker ]; then touch "$DOCKER_DIR/$MARKER"; else touch "$ETC_DIR/
 
 say ""
 if [ "$PROXY_READY" = yes ]; then
-  say "Done. Your Hangar server runs at https://$DOMAIN"
+  say "Done. Your Hangar Team Server runs at https://$DOMAIN"
 else
   say "Done. The server runs on http://127.0.0.1:$PORT; https://$DOMAIN works once your reverse"
   say "proxy forwards to it as described above."

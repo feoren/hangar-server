@@ -148,7 +148,7 @@ pub struct Config {
     pub mail_from: String,
     pub smtp: Option<SmtpConfig>,
     pub default_lang: String,
-    /// `SERVER_NAME`: shown on the browser pages instead of "Hangar Server".
+    /// `SERVER_NAME`: shown on the browser pages instead of "Hangar Team Server".
     pub server_name: Option<String>,
     /// `ADMIN_EMAILS`: normalized addresses of the people who run the server and may see the
     /// page `/status`.

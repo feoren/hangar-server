@@ -1,4 +1,4 @@
-# Contributing to Hangar Server
+# Contributing to Hangar Team Server
 
 Thanks for your interest. Bug reports, ideas and pull requests are welcome. Questions about using
 Hangar go to the [Hangar discussions](https://github.com/feoren/hangar/discussions); security
@@ -24,7 +24,7 @@ vulnerabilities never go into a public issue, see [SECURITY.md](SECURITY.md).
 
 ## Contributor License Agreement (CLA)
 
-Hangar Server is source available under the [Elastic License 2.0](LICENSE) and is also offered
+Hangar Team Server is source available under the [Elastic License 2.0](LICENSE) and is also offered
 under commercial licenses. To keep that possible, every contributor agrees to the
 [Contributor License Agreement](CLA.md) once, before their first pull request is merged. You keep
 the copyright in your work; you grant the maintainer a license to use it under any terms,
@@ -33,7 +33,7 @@ including relicensing the project later.
 To agree, add this comment to your pull request:
 
 ```text
-I have read the Hangar Server CLA (version 1.0) and agree to it for this and all my future
+I have read the Hangar Team Server CLA (version 1.0) and agree to it for this and all my future
 contributions.
 ```
 

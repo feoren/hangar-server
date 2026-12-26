@@ -1,4 +1,4 @@
-# Hangar server behind Caddy (HTTPS via Let's Encrypt), one file, no other files needed.
+# Hangar Team Server behind Caddy (HTTPS via Let's Encrypt), one file, no other files needed.
 #
 # Docker Compose:   put this file and a .env with PUBLIC_URL and SERVER_SECRET into a folder, then
 #                   docker compose up -d

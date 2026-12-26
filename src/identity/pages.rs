@@ -34,9 +34,9 @@ nav{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 16px}nav f
 dl{display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:0 20px;margin:0 0 16px}dt,dd{margin:0;padding:12px 0;border-top:1px solid var(--border)}dt{color:var(--muted)}dl>:nth-child(-n+2){border-top:0}dd{overflow-wrap:anywhere}
 @media (max-width:480px){body{padding:24px 12px}.card{padding:20px}dl{grid-template-columns:1fr}dt{padding-bottom:0}dd{border-top:0;padding-top:2px}dl>dt:first-child{padding-top:0}}"#;
 
-/// The Hangar Server logo (`docs/images/logo.svg`) inline: CSP allows no external images
+/// The Hangar Team Server logo (`docs/images/logo.svg`) inline: CSP allows no external images
 /// beyond our own origin, and inline SVG needs no request.
-const LOGO: &str = r##"<svg class="mark" viewBox="0 0 256 256" width="28" height="28" aria-hidden="true" focusable="false"><rect width="256" height="256" rx="56" fill="#141a24"/><path d="M216 58H80L40 98V124L176 160H40V200H176L216 160V134L80 98H216Z" fill="#b59aff" fill-rule="evenodd"/><path d="M168 102H200V118H168Z" fill="#f2e3c6"/></svg>"##;
+const LOGO: &str = r##"<svg class="mark" viewBox="0 0 256 256" width="28" height="28" aria-hidden="true" focusable="false"><rect width="256" height="256" rx="56" fill="#141a24"/><path d="M40 72L80 58H216V98L148 122V200H108V98H40Z" fill="#b59aff"/><path d="M172 184H212V200H172Z" fill="#f2e3c6"/></svg>"##;
 
 pub async fn stylesheet() -> Response {
     let mut response = (StatusCode::OK, CSS).into_response();
@@ -228,7 +228,7 @@ pub fn page(ui: Ui<'_>, title: &str, body: &str, status: StatusCode) -> Response
         lang = escape(ui.lang),
         title = escape(title),
         site = escape(name.unwrap_or("Hangar")),
-        brand = escape(name.unwrap_or("Hangar Server")),
+        brand = escape(name.unwrap_or("Hangar Team Server")),
         logo = LOGO,
         wide = if ui.nav.is_some() {
             r#" class="wide""#

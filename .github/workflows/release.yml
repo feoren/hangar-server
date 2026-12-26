@@ -172,5 +172,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SHOWN: ${{ needs.image.outputs.shown }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Hangar Server $SHOWN Beta" --generate-notes --verify-tag \
-            --notes "Hangar Server is in beta: details can still change between versions. Back up your data before an update."
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Hangar Team Server $SHOWN Beta" --generate-notes --verify-tag \
+            --notes "Hangar Team Server is in beta: details can still change between versions. Back up your data before an update."

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="Hangar Server logo" width="96" height="96">
+  <img src="docs/images/logo.svg" alt="Hangar Team Server logo" width="96" height="96">
 </p>
 
-<h1 align="center">Hangar Server</h1>
+<h1 align="center">Hangar Team Server</h1>
 
 <p align="center"><strong>Your team's own server for Hangar. Installed in minutes, end-to-end encrypted.</strong></p>
 
@@ -23,7 +23,7 @@
 </p>
 
 [Hangar](https://github.com/feoren/hangar) is the desktop app for running AI coding agents as a
-team. Hangar Server connects the apps of your team: who is working on what, who has reserved
+team. Hangar Team Server connects the apps of your team: who is working on what, who has reserved
 which task, which files an agent is changing, shared notes and decisions. Everything is
 encrypted on the devices; the server stores and passes on data it cannot read.
 
@@ -43,6 +43,11 @@ encrypted on the devices; the server stores and passes on data it cannot read.
 
 > [!NOTE]
 > **Beta.** Details can still change between versions. Back up your data before an update.
+
+> [!NOTE]
+> **New name.** Until version 0.10.0 this project was called Hangar Server. Only the name and the
+> logo are new: the repository, the image, the commands and your folders are still called
+> `hangar-server`, and an update works as before.
 
 ## Get started in three steps
 
@@ -133,7 +138,7 @@ curl -fsSL https://github.com/feoren/hangar-server/releases/latest/download/inst
 
 If it offers to install Docker or Caddy, answer `y`. A few minutes later it prints `Done`, the
 server address for Hangar and your sign-in link. Open your domain in the browser to check: the
-page says **Hangar Server is running**.
+page says **Hangar Team Server is running**.
 
 If it stops with an error, fix the cause it names and run the same command again; it continues
 where it stopped.
@@ -394,7 +399,7 @@ again.
 
 ```mermaid
 flowchart LR
-  A["Hangar app (Anna)"] -- "HTTPS, encrypted content" --> S[("Your Hangar server")]
+  A["Hangar app (Anna)"] -- "HTTPS, encrypted content" --> S[("Your Hangar Team Server")]
   B["Hangar app (Ben)"] -- "HTTPS, encrypted content" --> S
   C["Hangar app (Chris)"] -- "HTTPS, encrypted content" --> S
 ```
@@ -468,7 +473,7 @@ A folder of your own instead of a Docker volume must belong to the user the cont
 <summary><strong>Is my server running? Where are the logs?</strong></summary>
 <br>
 
-Open your domain in the browser: the page says **Hangar Server is running**. For monitoring,
+Open your domain in the browser: the page says **Hangar Team Server is running**. For monitoring,
 `https://team.example.org/health` answers `{"status":"ok",...}`. The latest log lines:
 
 ```sh
@@ -585,7 +590,7 @@ Back up your data first if you might need it again; this deletes the server and 
 Offering the server as a hosted service to others, or circumventing the seat and license check,
 is not.
 
-Copyright 2026 Feoren. The Hangar Server logo is Feoren's own work; the name and the logos are
+Copyright 2026 Feoren. The Hangar Team Server logo is Feoren's own work; the name and the logos are
 not covered by the license, see [TRADEMARKS.md](TRADEMARKS.md). The licenses of the open
 source crates inside are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), which also ships
 in the image under `/licenses` and with every release.

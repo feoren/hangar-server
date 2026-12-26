@@ -1,4 +1,4 @@
-# Hangar server: static musl binary in a distroless image.
+# Hangar Team Server: static musl binary in a distroless image.
 #
 # Build (one platform):     docker build -t hangar-server .
 # Build (amd64 and arm64):  docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/hangar-server:<version> --push .

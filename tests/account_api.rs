@@ -1120,7 +1120,11 @@ async fn root_page_redirects_with_root_redirect() {
     let s = start_official().await;
     let r = call(&s.server.router, "GET", "/", &[], In::None).await;
     assert_eq!(r.status, StatusCode::OK);
-    assert!(r.body.contains("Hangar Server is running"), "{}", r.body);
+    assert!(
+        r.body.contains("Hangar Team Server is running"),
+        "{}",
+        r.body
+    );
     // Every page marks the server as beta, next to its name.
     assert!(
         r.body.contains(r#"<span class="beta">Beta</span>"#),

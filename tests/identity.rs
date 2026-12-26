@@ -1717,7 +1717,7 @@ async fn start_page_names_the_address_for_the_app() {
     .await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.body.contains("<html lang=\"de\""), "{}", r.body);
-    assert!(r.body.contains("Hangar Server läuft"), "{}", r.body);
+    assert!(r.body.contains("Hangar Team Server läuft"), "{}", r.body);
     assert!(r.body.contains(&format!("{ORIGIN}/api/v1")), "{}", r.body);
     assert!(
         r.body.contains(hangar_server::version::VERSION),

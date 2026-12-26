@@ -4,10 +4,11 @@
 > It may change before the first outside contribution is merged; a contribution is always
 > governed by the version you agreed to.
 
-This agreement is between you (the "Contributor") and Feoren, the maintainer of Hangar Server
-(the "Maintainer"). It covers every Contribution you submit to the Maintainer for the Hangar
-Server project (the "Project"), now and in the future. It is a license, not a transfer: you keep
-the copyright in your Contribution and may use it in any other way you like.
+This agreement is between you (the "Contributor") and Feoren, the maintainer of Hangar Team Server
+(the "Maintainer"). It covers every Contribution you submit to the Maintainer for the Hangar Team
+Server project (until version 0.10.0 named Hangar Server; the "Project"), now and in the future.
+It is a license, not a transfer: you keep the copyright in your Contribution and may use it in any
+other way you like.
 
 Its structure follows the license-grant variant of the
 [Harmony Agreements](https://www.harmonyagreements.org) with the outbound option that allows any
@@ -78,7 +79,7 @@ Before your first pull request is merged, add this comment to it, with the versi
 this text:
 
 ```text
-I have read the Hangar Server CLA (version 1.0) and agree to it for this and all my future
+I have read the Hangar Team Server CLA (version 1.0) and agree to it for this and all my future
 contributions.
 ```
 

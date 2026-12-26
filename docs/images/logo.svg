@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <title>Hangar Server logo: folded S</title>
+  <title>Hangar Team Server logo: folded T</title>
   <rect width="256" height="256" rx="56" fill="#141a24" />
-  <path d="M216 58H80L40 98V124L176 160H40V200H176L216 160V134L80 98H216Z" fill="#b59aff" fill-rule="evenodd" />
-  <path d="M168 102H200V118H168Z" fill="#f2e3c6" />
+  <path d="M40 72L80 58H216V98L148 122V200H108V98H40Z" fill="#b59aff" />
+  <path d="M172 184H212V200H172Z" fill="#f2e3c6" />
 </svg>
